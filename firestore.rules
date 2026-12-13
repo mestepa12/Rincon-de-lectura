@@ -41,6 +41,13 @@ service cloud.firestore {
           && (!a.hasAny(['decosColocados'])|| !('decosColocados' in d)|| (d.decosColocados is map && d.decosColocados.size() <= 500));
     }
 
+    // Amistad en los dos sentidos: a en la lista de b y b en la de a. Una
+    // sola lista no prueba nada cuando la escribe quien pide el permiso.
+    function amistadMutua(a, b) {
+      return exists(/databases/$(database)/documents/users/$(a)/friends/$(b))
+          && exists(/databases/$(database)/documents/users/$(b)/friends/$(a));
+    }
+
     function bookFields() {
       return ['userId', 'title', 'author', 'cover', 'section', 'totalPages',
               'currentPage', 'notes', 'rating', 'googleLink', 'genre',
@@ -186,27 +193,41 @@ service cloud.firestore {
                   && request.auth.uid in chatId.split('_');
 
       // Doc padre: solo los participantes, y el ID debe ser coherente
-      // con la lista de participantes (ordenada).
-      allow create, update: if request.auth != null
-                    && request.auth.uid in chatId.split('_')
-                    && request.resource.data.keys().hasOnly(['participants'])
-                    && request.resource.data.participants is list
-                    && request.resource.data.participants.size() == 2
-                    && request.auth.uid in request.resource.data.participants
-                    && chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1];
+      // con la lista de participantes (ordenada). Crearlo pide además la
+      // amistad en los dos sentidos: sin ella, cualquiera abría una
+      // conversación con quien quisiera. El update (el setDoc con merge
+      // que repite openChat) no la pide: el doc ya existe, los
+      // participantes no cambian, y si una amistad se deshizo, los
+      // mensajes los frena la regla de abajo.
+      function chatValido() {
+        return request.auth != null
+          && request.auth.uid in chatId.split('_')
+          && request.resource.data.keys().hasOnly(['participants'])
+          && request.resource.data.participants is list
+          && request.resource.data.participants.size() == 2
+          && request.auth.uid in request.resource.data.participants
+          && chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1];
+      }
+
+      allow create: if chatValido()
+                    && amistadMutua(request.resource.data.participants[0], request.resource.data.participants[1]);
+      allow update: if chatValido();
 
       match /messages/{messageId} {
         allow read: if request.auth != null
                     && request.auth.uid in chatId.split('_');
 
         // Enviar: solo un participante, como emisor él mismo, al otro
-        // participante, que además debe ser su amigo. Esquema estricto.
+        // participante, y con amistad en los dos sentidos: la lista propia
+        // la controla quien escribe, así que por sí sola no prueba nada
+        // (bastaba con añadirte a alguien para mandarle mensajes y avisos
+        // push). Esquema estricto.
         allow create: if request.auth != null
                       && request.auth.uid in chatId.split('_')
                       && request.resource.data.from == request.auth.uid
                       && request.resource.data.to in chatId.split('_')
                       && request.resource.data.to != request.auth.uid
-                      && exists(/databases/$(database)/documents/users/$(request.auth.uid)/friends/$(request.resource.data.to))
+                      && amistadMutua(request.auth.uid, request.resource.data.to)
                       && request.resource.data.keys().hasOnly(['from', 'to', 'type', 'text', 'book', 'timestamp'])
                       && request.resource.data.type in ['text', 'book']
                       && (request.resource.data.type != 'text'
@@ -238,8 +259,17 @@ service cloud.firestore {
       allow read: if request.auth != null
                   && request.auth.uid in resource.data.participants;
 
-      // Crear: solo un participante, el otro debe ser su amigo, y el ID
-      // debe ser coherente con participants + bookSlug. Esquema cerrado.
+      // El otro participante de una lectura que se está creando.
+      function otraParticipante() {
+        return request.resource.data.participants[0] == request.auth.uid
+          ? request.resource.data.participants[1]
+          : request.resource.data.participants[0];
+      }
+
+      // Crear: solo un participante, con amistad en los dos sentidos (como
+      // en el chat: la lista propia sola no prueba nada y la creación
+      // manda un aviso push a la otra), y el ID debe ser coherente con
+      // participants + bookSlug. Esquema cerrado.
       allow create: if request.auth != null
                     && request.auth.uid in buddyId.split('_')
                     && request.resource.data.keys().hasOnly(['participants', 'bookSlug', 'title', 'totalPages', 'createdBy', 'progress', 'finished', 'usernames', 'updatedAt'])
@@ -248,7 +278,7 @@ service cloud.firestore {
                     && request.auth.uid in request.resource.data.participants
                     && buddyId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1] + '_' + request.resource.data.bookSlug
                     && request.resource.data.createdBy == request.auth.uid
-                    && exists(/databases/$(database)/documents/users/$(request.auth.uid)/friends/$(request.resource.data.participants[0] == request.auth.uid ? request.resource.data.participants[1] : request.resource.data.participants[0]))
+                    && amistadMutua(request.auth.uid, otraParticipante())
                     && request.resource.data.bookSlug is string
                     && request.resource.data.bookSlug.size() >= 1
                     && request.resource.data.bookSlug.size() <= 300
@@ -408,9 +438,20 @@ service cloud.firestore {
         allow read: if request.auth != null
                     && request.auth.uid == userId;
 
-        // El doc de amistad debe apuntar al uid de su propio ID de documento
+        // El doc de amistad debe apuntar al uid de su propio ID de documento.
+        // En tu propia lista escribes tú: decides con quién compartes lo
+        // tuyo. En la lista de OTRA solo te puedes poner tú (friendId), y
+        // solo si ella te lo ha pedido: tiene que existir su solicitud en tu
+        // buzón (users/{friendId}/friend_requests/{userId}). Sin esto,
+        // cualquiera con tu nombre de usuario se metía en tu lista y leía
+        // tu perfil, tu biblioteca y tus comentarios. aceptarSolicitud
+        // borra esa solicitud en el mismo batch: exists() mira el estado de
+        // antes del batch, así que todavía cuenta (lo prueba
+        // tests/emulador/amistad.test.mjs).
         allow create, update: if request.auth != null
-                      && (request.auth.uid == userId || request.auth.uid == friendId)
+                      && (request.auth.uid == userId
+                          || (request.auth.uid == friendId
+                              && exists(/databases/$(database)/documents/users/$(friendId)/friend_requests/$(userId))))
                       && request.resource.data.keys().hasOnly(['friendUid', 'friendUsername', 'since'])
                       && request.resource.data.friendUid == friendId
                       && request.resource.data.friendUsername is string
