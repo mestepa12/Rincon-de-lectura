@@ -47,6 +47,23 @@ colgado. Sin valores, la función **nunca corta**: deja un log ERROR de
 Para cambiar un valor: edita `functions/.env` y vuelve a desplegar
 (`npm run deploy -- --only functions:vigilarPresupuesto`).
 
+### Configuración actual (producción)
+
+| Qué | Valor |
+|---|---|
+| Presupuesto | **10 € mensuales**, importe especificado |
+| Umbrales | 50 %, 90 % y 100 % de coste **real** (emails nativos en los tres) |
+| `BUDGET_ID` | `f29cb8f1-fe38-4d78-bfe4-02ff9b64ab67` |
+| Ámbito | **la cuenta de facturación entera** ("Pago de Firebase"). La consola tenía deshabilitada la opción de ámbito por proyecto |
+| Tema conectado | `projects/mi-rincon-de-lectura/topics/presupuesto-gasto` |
+
+El ámbito de cuenta da igual mientras `mi-rincon-de-lectura` sea el único
+proyecto ligado a "Pago de Firebase". **Si se liga otro proyecto a esa
+cuenta**, por ejemplo el desechable de la prueba de corte real, su gasto
+cuenta para este presupuesto, y al llegar al 100 % la función corta
+**solo** `mi-rincon-de-lectura`. En ese caso, vuelve a intentar el ámbito
+por proyecto o descuenta ese gasto al elegir el umbral.
+
 ## Cuándo corta (todas a la vez)
 
 1. El `budgetId` y el `billingAccountId` del mensaje son los configurados.
@@ -190,6 +207,10 @@ En los logs debe aparecer `Presupuesto: HABRÍA CORTADO …` con
 - Si sale `null`, no se pudo llamar a la API: mira el error anterior en el
   log.
 
+Si no aparece **ningún** log de la función, mira en Cloud Logging la
+suscripción de Eventarc. Si sale "The request was not authenticated", falta
+el `roles/run.invoker` del paso 3 de la puesta en marcha.
+
 `budgetAmount` tiene que ser ≥ `PRESUPUESTO_MINIMO`, o el resultado será
 "aviso" y no "simular".
 
@@ -213,15 +234,30 @@ y se borra el proyecto.
    `roles/billing.projectManager` (quitar la facturación),
    `roles/browser` (leer su estado) y `roles/logging.logWriter`.
 2. Desplegar `vigilarPresupuesto` en `simular`. El despliegue crea el tema
-   `presupuesto-gasto`.
-3. Si hace falta, dar a `corte-gasto@` `roles/run.invoker` sobre el servicio
-   `vigilarpresupuesto`: es la cuenta con la que Eventarc entrega los
-   mensajes.
-4. Crear el presupuesto: ámbito = proyecto `mi-rincon-de-lectura`, importe
-   mensual, umbrales de coste real al 50/90/100 % y el tema
+   `presupuesto-gasto` y el servicio de Cloud Run `vigilarpresupuesto`.
+3. **Obligatorio:** dar a `corte-gasto@` `roles/run.invoker` sobre el
+   servicio. Eventarc entrega los mensajes con esa cuenta, y sin este rol
+   Pub/Sub recibe "The request was not authenticated" y la función no llega
+   a ejecutarse. El despliegue de Firebase no lo da solo.
+
+   ```bash
+   gcloud run services add-iam-policy-binding vigilarpresupuesto --region=europe-west1 --project=mi-rincon-de-lectura --member=serviceAccount:corte-gasto@mi-rincon-de-lectura.iam.gserviceaccount.com --role=roles/run.invoker
+   ```
+
+   Después de cada despliegue, comprueba que sigue ahí:
+   `gcloud run services get-iam-policy vigilarpresupuesto --region=europe-west1 --project=mi-rincon-de-lectura`.
+   Si se borra la función y se vuelve a crear, hay que darlo otra vez.
+4. Crear el presupuesto: importe mensual, umbrales de coste real al
+   50/90/100 % y el tema
    `projects/mi-rincon-de-lectura/topics/presupuesto-gasto` conectado.
-   Copiar su id a `BUDGET_ID`.
+   Copiar su id a `BUDGET_ID`. El ámbito y los valores actuales están en
+   "Configuración actual".
 5. Prueba simulada (arriba) y un día de mensajes reales en los logs, para
-   confirmar el formato.
-6. Prueba de corte real en un proyecto desechable.
-7. `CORTE_MODO=real` en `functions/.env` y volver a desplegar.
+   confirmar el formato. La simulada salió bien el 2026-12-13:
+   "HABRÍA CORTADO: gasto al 100 % del presupuesto (CORTE_MODO=simular)"
+   con `permisoDeCorte: true`.
+6. Prueba de corte real en un proyecto desechable. Con el ámbito de cuenta,
+   ese proyecto también cuenta para el presupuesto de producción mientras
+   esté ligado (ver "Configuración actual").
+7. `CORTE_MODO=real` en `functions/.env` y volver a desplegar. Repite la
+   comprobación del paso 3.
