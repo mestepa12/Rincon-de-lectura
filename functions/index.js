@@ -6,6 +6,7 @@ const {
 } = require("firebase-functions/v2/firestore");
 const {onRequest} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
+const {onMessagePublished} = require("firebase-functions/v2/pubsub");
 const logger = require("firebase-functions/logger");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
@@ -730,5 +731,50 @@ exports.onNewChatMessage = onDocumentCreated(
 
       logger.info("Notificación de chat enviada", {to, from});
       return null;
+    },
+);
+
+// ── Corte de gasto automático ───────────────────────────────────────────
+// El presupuesto de Cloud Billing publica su estado en el tema
+// presupuesto-gasto varias veces al día. Al 100 % (y solo si se cumplen las
+// comprobaciones de presupuesto.js) se desvincula la facturación del
+// proyecto. Runbook y despliegue: docs/corte-gasto.md.
+//
+// Parámetros: variables de entorno de functions/.env (no versionado), como
+// GOOGLE_BOOKS_API_KEY. No se usan los params de firebase-functions
+// (defineString…) porque la CLI pregunta su valor al desplegar y al arrancar
+// el emulador aunque tengan valor por defecto, y `npm run test:emu` se queda
+// colgado esperando la respuesta. Sin valores, la función nunca corta
+// (configuración incompleta → solo log ERROR).
+//   CORTE_MODO          "real" corta; cualquier otro valor (o nada) simula
+//   BUDGET_ID           id del presupuesto que puede cortar
+//   BILLING_ACCOUNT_ID  cuenta de facturación (XXXXXX-XXXXXX-XXXXXX)
+//   PRESUPUESTO_MINIMO  importe por debajo del cual el presupuesto no se
+//                       cree (editado por error): avisa, pero no corta
+
+exports.vigilarPresupuesto = onMessagePublished(
+    {
+      topic: "presupuesto-gasto",
+      region: "europe-west1",
+      maxInstances: 1,
+      retry: false,
+      serviceAccount: "corte-gasto@",
+    },
+    async (event) => {
+      const {procesarNotificacion} = require("./presupuesto");
+      const {crearApiFacturacion} = require("./facturacion-api");
+      await procesarNotificacion(event.data.message, {
+        config: {
+          budgetId: process.env.BUDGET_ID || "",
+          billingAccountId: process.env.BILLING_ACCOUNT_ID || "",
+          presupuestoMinimo: Number(process.env.PRESUPUESTO_MINIMO || 0),
+          modo: process.env.CORTE_MODO || "simular",
+        },
+        api: crearApiFacturacion({
+          proyecto: process.env.GCLOUD_PROJECT || "",
+        }),
+        log: logger,
+        ahora: new Date(),
+      });
     },
 );
