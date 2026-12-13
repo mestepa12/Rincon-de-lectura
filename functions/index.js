@@ -11,6 +11,7 @@ const logger = require("firebase-functions/logger");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
+const {mesSiguiente, textoAviso} = require("./bingo-aviso");
 
 // El emulador de Functions arranca con el ID de producción (ver
 // scripts/dev-emuladores.mjs) y con las credenciales de `firebase login`, así
@@ -536,6 +537,58 @@ exports.resetExpiredStreaks = onSchedule(
         usuariosConRacha: snapshot.size,
         rachasReiniciadas: resets,
       });
+    },
+);
+
+/**
+ * Cron los días 20, 25 y 28 a las 10:00 de Madrid. Si el cartón del bingo
+ * del mes siguiente no está en bingos/{AAAA-MM}, manda un push a la
+ * administradora para que lo prepare y lo publique antes del día 1. Si ya
+ * está (aunque aún no se vea: publicaDesde futuro), no hace nada: el Admin
+ * SDK no pasa por las reglas.
+ *
+ * UID_ADMIN sale de functions/.env con process.env y se lee en cada
+ * ejecución, no al cargar. No con defineString: la CLI preguntaría el valor
+ * al desplegar y al arrancar el emulador, y npm run test:emu se colgaría.
+ *
+ * El mes se calcula con event.scheduleTime (la hora para la que se programó
+ * la ejecución), no con la del reloj: un reintento tardío sigue siendo del
+ * mismo día.
+ */
+exports.avisarBingoPendiente = onSchedule(
+    {
+      schedule: "0 10 20,25,28 * *",
+      timeZone: MADRID_TZ,
+      region: "europe-west1",
+    },
+    async (event) => {
+      const programada = new Date(event?.scheduleTime ?? Date.now());
+      const idMes = mesSiguiente(
+          Number.isNaN(programada.getTime()) ? new Date() : programada);
+
+      const carton = await db.collection("bingos").doc(idMes).get();
+      if (carton.exists) {
+        logger.info("Bingo del mes siguiente ya preparado", {mes: idMes});
+        return;
+      }
+
+      const uidAdmin = (process.env.UID_ADMIN || "").trim();
+      if (!uidAdmin) {
+        logger.error("Falta el bingo del mes siguiente y no hay UID_ADMIN " +
+            "en functions/.env: nadie recibe el aviso", {mes: idMes});
+        return;
+      }
+
+      const {titulo, cuerpo} = textoAviso(idMes);
+      const enviada = await sendPushToUser(uidAdmin, titulo, cuerpo);
+      if (enviada) {
+        logger.info("Aviso de bingo pendiente enviado", {mes: idMes});
+      } else {
+        // ERROR y no WARN: es el único rastro de que el aviso no llegó.
+        logger.error("Falta el bingo del mes siguiente y la administradora " +
+            "no tiene notificaciones activas: el aviso no ha salido",
+        {mes: idMes});
+      }
     },
 );
 
