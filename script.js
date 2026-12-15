@@ -72,6 +72,9 @@ import {
     MAX_DURACION_MIN, UMBRAL_REVISION_MIN, normalizarSesion, duracionMin,
     evaluarCierre, minutosValidos, clasificarFalloGuardado, duracionEnTexto,
 } from './sesion-lectura.js';
+import {
+    decidirPaginaAlGuardar, resolverRetroceso, decidirRefrescoCampo, paginaInicialFinSesion,
+} from './pagina-ficha.js';
 import { enviarEvento } from './analitica.js';
 import { mostrarAvisoEncuesta } from './aviso-encuesta.js'; // TEMPORAL: encuesta
 import { iniciarBingo, bingoEnVistaDeAmiga } from './bingo.js';
@@ -424,6 +427,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const detailAuthor = document.getElementById('detail-author');
         const detailProgressSection = document.getElementById('detail-progress-section');
         const currentPageInput = document.getElementById('current-page');
+        // Página con la que se rellenó el campo por última vez. El campo solo
+        // manda al guardar si la usuaria lo ha cambiado respecto a esto: con
+        // la ficha abierta y desfasada, escribirlo tal cual hacía retroceder
+        // la página en todos los dispositivos (ver pagina-ficha.js).
+        // Todo lo que rellene el campo debe pasar por fijarCampoPagina.
+        let paginaAlAbrir = 0;
+        const fijarCampoPagina = (pagina) => {
+            paginaAlAbrir = pagina || 0;
+            currentPageInput.value = paginaAlAbrir;
+        };
         const totalPagesDisplay = document.getElementById('total-pages-display');
         const progressBar = document.getElementById('progress-bar-fill');
         const progressPercentage = document.getElementById('progress-percentage');
@@ -1689,7 +1702,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 detailProgressSection.style.display = 'block';
                 const currentPage = book.currentPage || 0;
                 const totalPages = book.totalPages || 0;
-                currentPageInput.value = currentPage;
+                fijarCampoPagina(currentPage);
                 currentPageInput.max = totalPages;
                 totalPagesDisplay.textContent = `/ ${totalPages} páginas`;
                 updateProgressVisuals(currentPage, totalPages);
@@ -1820,7 +1833,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 detailCover.src = book.cover || '';
                 detailCover.alt = `Portada de ${book.title}`;
                 if (book.section === 'leyendo-ahora') {
-                    currentPageInput.value = book.currentPage || 0;
+                    fijarCampoPagina(book.currentPage || 0);
                     currentPageInput.max = book.totalPages || 0;
                     totalPagesDisplay.textContent = `/ ${book.totalPages || 0} páginas`;
                     updateProgressVisuals(book.currentPage || 0, book.totalPages || 0);
@@ -3509,11 +3522,35 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 // Leyendo ahora y Abandonados: currentPage no se toca.
             } else if (book.section === 'leyendo-ahora') {
-                const oldPage = book.currentPage || 0;
-                let newPage = parseInt(currentPageInput.value, 10);
-                if (isNaN(newPage)) newPage = oldPage;
-                updatedData.currentPage = newPage > book.totalPages ? book.totalPages : newPage;
-                if (updatedData.currentPage > oldPage) paginaProgresada = true;
+                // `book` sale de booksData, que el onSnapshot rehace en cada
+                // cambio: su currentPage es el guardado de verdad, aunque la
+                // ficha lleve rato abierta.
+                let decision = decidirPaginaAlGuardar({
+                    valorCampo: currentPageInput.value,
+                    paginaAlAbrir,
+                    paginaGuardada: book.currentPage || 0,
+                    totalPaginas: book.totalPages || 0,
+                });
+                if (decision.accion === 'confirmar-retroceso') {
+                    const { pagina, paginaGuardada, desfasada } = decision;
+                    const bajar = await confirmDialog({
+                        title: `¿Bajar a la página ${pagina}?`,
+                        message: desfasada
+                            ? `Ibas por la página ${paginaGuardada}: se guardó en otro dispositivo mientras tenías esta ficha abierta.\n\n` +
+                              `Si bajas a la ${pagina}, también cambiará allí.`
+                            : `Ibas por la página ${paginaGuardada}. Si bajas a la ${pagina}, cambiará en todos tus dispositivos.`,
+                        confirmText: `Bajar a la ${pagina}`,
+                        cancelText: `Mantener la ${paginaGuardada}`
+                    });
+                    decision = resolverRetroceso(decision, bajar);
+                    // Lo demás de la ficha (notas, ánimo…) se guarda igual;
+                    // el campo vuelve a la página que se queda.
+                    if (!bajar) fijarCampoPagina(paginaGuardada);
+                }
+                if (decision.accion === 'guardar') {
+                    updatedData.currentPage = decision.pagina;
+                    paginaProgresada = decision.progresa;
+                }
             }
 
             try {
@@ -4025,7 +4062,14 @@ document.addEventListener('DOMContentLoaded', () => {
             minutosDeCierre = minutosForzados;
 
             sessionEndForm.style.display = '';
-            sessionEndPage.value = parseInt(currentPageInput.value, 10) || s.startPage || 0;
+            // Del campo de la ficha solo si lo ha tocado; si no, la página
+            // guardada (fresca), no la que tenía el campo al abrir la ficha.
+            sessionEndPage.value = paginaInicialFinSesion({
+                valorCampo: currentPageInput.value,
+                paginaAlAbrir,
+                paginaGuardada: book.currentPage || 0,
+                paginaInicioSesion: s.startPage || 0,
+            });
             sessionEndPage.max = book.totalPages || 100000;
             sessionEndPage.focus();
         };
@@ -4091,7 +4135,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     await updatePaginasObjetivo(pagesRead);
                     await updateDoc(doc(db, 'users', user.uid), { lastReadTimestamp: serverTimestamp() });
                     book.currentPage = endPage;
-                    currentPageInput.value = endPage;
+                    fijarCampoPagina(endPage);
                     updateProgressVisuals(endPage, book.totalPages || 0);
                     syncBuddyProgress(book);
                     evaluarLogros();
@@ -4140,7 +4184,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (endPage > (book.currentPage || 0)) {
                         await updateDoc(doc(db, 'books', book.id), { currentPage: endPage });
                         book.currentPage = endPage;
-                        currentPageInput.value = endPage;
+                        fijarCampoPagina(endPage);
                         updateProgressVisuals(endPage, book.totalPages || 0);
                     }
                     notify('Guardada tu página. La sesión se ha descartado.', 'info');
@@ -5255,6 +5299,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Orden alfabético por título
             booksData.sort((a, b) => a.title.localeCompare(b.title));
+
+            // Ficha abierta: si la página cambió (otro dispositivo, otra
+            // pestaña) y el campo sigue como se rellenó, ponerle la nueva.
+            // Si lo ha tocado, no se le pisa; al guardar se le preguntará.
+            if (bookDetailModal.open && !currentPageInput.disabled) {
+                const abierto = booksData.find(b => b.id === bookDetailModal.dataset.bookId);
+                if (abierto && abierto.section === 'leyendo-ahora') {
+                    const refresco = decidirRefrescoCampo({
+                        valorCampo: currentPageInput.value,
+                        paginaAlAbrir,
+                        paginaGuardada: abierto.currentPage || 0,
+                    });
+                    if (refresco.refrescar) {
+                        fijarCampoPagina(refresco.paginaAlAbrir);
+                        updateProgressVisuals(refresco.paginaAlAbrir, abierto.totalPages || 0);
+                    }
+                }
+            }
 
             // Recordatorio de copia: una sola vez por sesión, cuando ya se
             // sabe cuántos libros hay.
