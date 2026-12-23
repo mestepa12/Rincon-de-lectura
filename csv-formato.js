@@ -118,3 +118,80 @@ export function filaPropiaALibro(fila) {
         },
     };
 }
+
+/**
+ * Topes que ponen las reglas de Firestore a un libro (validBook en
+ * firestore.rules). Un libro que se pase no falla solo: tumba el lote entero
+ * de la importación. Una prueba (tests/importar-goodreads.test.mjs) comprueba
+ * que estos números siguen siendo los de las reglas.
+ */
+export const LIMITES_LIBRO = {
+    title: 300, author: 200, cover: 1000, notes: 5000, totalPages: 100000, rating: 5,
+};
+
+// Las reseñas importadas ya se cortaban aquí, por debajo del tope de notes.
+const MAX_RESENA_GOODREADS = 2000;
+
+/** Corta a `max` sin dejar medio emoji al final. */
+const recortar = (texto, max) => texto.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+
+const ESTANTES_GOODREADS = new Map([
+    ['read', 'libros-terminados'],
+    ['currently-reading', 'leyendo-ahora'],
+    ['to-read', 'lista-deseos'],
+]);
+
+// Etiquetas nativas de las reseñas de Goodreads:
+// [b:Título del libro|ID|...] → <i>Título</i>, [a:Autor|ID|...] → Autor,
+// otros [x:...] → fuera. Los <br/> se conservan.
+const limpiarResena = (texto) => texto
+    .replace(/\[b:([^|\]]+)\|[^\]]*\]/g, '<i>$1</i>')
+    .replace(/\[a:([^|\]]+)\|[^\]]*\]/g, '$1')
+    .replace(/\[[a-z]+:[^\]]*\]/gi, '')
+    .trim();
+
+/**
+ * Convierte una fila del CSV de Goodreads en un libro que las reglas de
+ * Firestore aceptan, venga lo que venga en la fila. Faltan userId y cover,
+ * que los pone quien importa.
+ * @param {object} fila Objeto {cabecera: valor} de una fila.
+ * @return {{libro: object, isbn: string}|null} El libro y su ISBN ('' si no
+ *   hay o no es creíble), o null si la fila no tiene título.
+ */
+export function filaGoodreadsALibro(fila) {
+    const texto = (c) => String(fila[c] ?? '').trim();
+    const entero = (c) => parseInt(texto(c), 10) || 0;
+
+    const title = recortar(texto('Title'), LIMITES_LIBRO.title);
+    if (!title) return null;
+
+    const estante = texto('Exclusive Shelf') || texto('Bookshelves').split(',')[0].trim();
+    const section = ESTANTES_GOODREADS.get(estante) || 'proximas-lecturas';
+
+    // Un número de páginas imposible es un dato malo, no un libro larguísimo:
+    // 0 es "no se sabe", que la ficha deja corregir.
+    const paginas = entero('Number of Pages');
+    const totalPages = paginas > 0 && paginas <= LIMITES_LIBRO.totalPages ? paginas : 0;
+    const rating = section === 'libros-terminados'
+        ? Math.min(LIMITES_LIBRO.rating, Math.max(0, entero('My Rating')))
+        : 0;
+
+    // Goodreads los exporta como ="9781234567890". Con el ISBN se construye la
+    // URL de la portada, así que uno larguísimo también se saldría del tope.
+    const isbn = (texto('ISBN13') || texto('ISBN')).replace(/[^0-9X]/gi, '');
+
+    return {
+        isbn: isbn.length <= 13 ? isbn : '',
+        libro: {
+            title,
+            author: recortar(texto('Author'), LIMITES_LIBRO.author),
+            section,
+            totalPages,
+            currentPage: 0,
+            rating,
+            notes: recortar(limpiarResena(texto('My Review')), MAX_RESENA_GOODREADS),
+            googleLink: '',
+            importedFrom: 'goodreads',
+        },
+    };
+}

@@ -61,7 +61,7 @@ async function renderTarjetaAislada(card) {
 }
 import { decoUrl, decoAlto, decoConHalo } from './decos-svg.js';
 import { DIAS_PAPELERA, soloCamposDeLibro, idsAPurgar, diasRestantes } from './papelera.js';
-import { COLUMNAS_EXPORTACION, ESTADO_CSV_PAPELERA, SECCIONES_CSV, esCsvGoodreads, esCsvPropio, filaPropiaALibro } from './csv-formato.js';
+import { COLUMNAS_EXPORTACION, ESTADO_CSV_PAPELERA, SECCIONES_CSV, LIMITES_LIBRO, esCsvGoodreads, esCsvPropio, filaGoodreadsALibro, filaPropiaALibro } from './csv-formato.js';
 import { slugLibro, mismoLibro } from './libro-identidad.js';
 import { claveBusquedaUsuario, nombrePublicable, obtenerMiNombre } from './nombre-usuario.js';
 import { cerrarSesionSinAvisos } from './cierre-sesion.js';
@@ -5492,30 +5492,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            // ── Mapeo de estanterías Goodreads → nuestras secciones ────────────
-            const SHELF_MAP = {
-                'read':              'libros-terminados',
-                'currently-reading': 'leyendo-ahora',
-                'to-read':          'lista-deseos',
-            };
-
-            // ── Limpieza de ISBN: Goodreads exporta como ="9781234567890" ─────
-            const cleanISBN = (s) => (s || '').replace(/[^0-9X]/gi, '');
-
-            // ── Limpieza de reseñas: etiquetas nativas de Goodreads ─────────────
-            // Formato: [b:Título del libro|ID|...|URL|ID] → <i>Título</i>
-            //          [a:Autor|ID|...]                  → Autor
-            //          otros [x:...]                    → eliminados
-            // Conserva <br/> existentes.
-            const cleanReview = (text) => {
-                if (!text) return '';
-                return text
-                    .replace(/\[b:([^|\]]+)\|[^\]]*\]/g, '<i>$1</i>')  // refs libro → cursiva
-                    .replace(/\[a:([^|\]]+)\|[^\]]*\]/g, '$1')          // refs autor → nombre plano
-                    .replace(/\[[a-z]+:[^\]]*\]/gi, '')                   // otros tags → borrar
-                    .trim();
-            };
-
             // ── Sistema de portadas con fallback ─────────────────────────────
             // 1. OpenLibrary (ISBN → URL instantánea, sin llamada de red)
             // 2. Google Books API (sin ISBN, o si queremos mejor calidad)
@@ -5542,34 +5518,26 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (!resp.ok) throw new Error();
                     const data = await resp.json();
                     const thumb = data.items?.[0]?.volumeInfo?.imageLinks?.thumbnail;
-                    if (thumb) return thumb.replace('http://', 'https://');
+                    // Una URL recortada no sirve: si no cabe, sin portada.
+                    if (thumb && thumb.length < LIMITES_LIBRO.cover) return thumb.replace('http://', 'https://');
                 } catch { /* ignorar, usar fallback vacío */ }
                 return ''; // La UI usará COVER_PLACEHOLDER via onerror
             };
 
             // ── Paso 1: parsear filas (síncrono) ────────────────────────────
+            // filaGoodreadsALibro ajusta cada campo a los topes de las reglas:
+            // un solo libro que se pase tumba su lote entero.
             const parsed = rows.slice(1).map(row => {
                 const g = {};
-                headers.forEach((h, i) => g[h] = (row[i] || '').trim());
-                const shelf      = g['Exclusive Shelf'] || g['Bookshelves']?.split(',')[0]?.trim() || '';
-                const section    = SHELF_MAP[shelf] || 'proximas-lecturas';
-                const isbn13     = cleanISBN(g['ISBN13'] || g['ISBN'] || '');
-                const totalPages = parseInt(g['Number of Pages'], 10) || 0;
-                const rating     = section === 'libros-terminados' ? (parseInt(g['My Rating'], 10) || 0) : 0;
+                headers.forEach((h, i) => { g[h] = row[i] || ''; });
+                const leido = filaGoodreadsALibro(g);
+                if (!leido) return null;
                 return {
-                    _isbn13:      isbn13,       // campo temporal para getGoodreadsCover
-                    userId:       user.uid,
-                    title:        g['Title'] || '',
-                    author:       g['Author'] || '',
-                    section,
-                    totalPages,
-                    currentPage:  0,
-                    rating,
-                    notes:        cleanReview(g['My Review'] || '').substring(0, 2000),
-                    googleLink:   '',
-                    importedFrom: 'goodreads',
+                    _isbn13: leido.isbn,        // campo temporal para getGoodreadsCover
+                    userId:  user.uid,
+                    ...leido.libro,
                 };
-            }).filter(b => b.title);
+            }).filter(Boolean);
 
             if (parsed.length === 0) { notify('No se encontraron libros válidos en el CSV.', 'warning'); return; }
 
