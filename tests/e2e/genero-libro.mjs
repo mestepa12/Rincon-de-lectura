@@ -182,6 +182,37 @@ comprobar(await hayAviso(page, 'No se pudieron guardar los cambios. Revisa'), 's
 comprobar(await page.evaluate(() => document.getElementById('book-detail-modal').open), 'y la ficha sigue abierta');
 await page.evaluate(() => document.getElementById('book-detail-modal').close());
 
+console.log('\n▶ Estadísticas\n');
+const antiguo = await crearLibro('antiguo', { genre: 'Fiction' });
+await page.waitForSelector(`.book[data-id="${antiguo}"]`, { state: 'attached' });
+const guardados = (await pedir(':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: {
+    from: [{ collectionId: 'books' }],
+    where: { fieldFilter: { field: { fieldPath: 'userId' }, op: 'EQUAL', value: { stringValue: usuaria } } } } }) }))
+    .map((x) => valor(x.document?.fields, 'genre'));
+const cuantos = guardados.filter((x) => x === 'Fiction' || x === 'Ficción').length;
+comprobar(guardados.includes('Fiction') && guardados.includes('Ficción'), `hay de los dos (${cuantos} en total)`);
+await page.evaluate(() => document.getElementById('stats-btn').click());
+const grafica = () => page.waitForFunction(() => {
+    const g = window.Chart?.getChart('genreChart');
+    return g && Object.fromEntries(g.data.labels.map((l, i) => [l, g.data.datasets[0].data[i]]));
+}).then((h) => h.jsonValue());
+let g = await grafica();
+comprobar(g['Ficción'] === cuantos && !('Fiction' in g), `la gráfica junta «Fiction» y «Ficción» (${JSON.stringify(g)})`);
+const filtros = await page.locator('#stats-genre-filter option').allTextContents();
+comprobar(filtros.filter((x) => /^fic/i.test(x)).join() === 'Ficción', 'el filtro ofrece solo Ficción');
+await page.selectOption('#stats-genre-filter', 'Ficción');
+await page.waitForFunction(() => window.Chart?.getChart('genreChart')?.data.labels.length === 1).catch(() => {});
+g = await grafica();
+comprobar(JSON.stringify(g) === JSON.stringify({ Ficción: cuantos }), `y al filtrar salen los dos (${JSON.stringify(g)})`);
+await page.click('#share-stats-btn');
+await page.waitForFunction(() => document.getElementById('esc-genre').textContent !== '').catch(() => {});
+comprobar(await page.locator('#esc-total').textContent() === String(cuantos)
+    && /Ficción$/.test(await page.locator('#esc-genre').textContent()), 'la imagen para compartir también');
+comprobar(valor(await campos(antiguo), 'genre') === 'Fiction', 'el libro guardado no cambia');
+await page.waitForTimeout(3000); // deja terminar la captura
+await page.reload();
+await page.waitForSelector('.book');
+
 console.log('\n▶ Lápiz\n');
 const lapiz = await crearLibro('lapiz');
 await abrirFicha(page, lapiz);

@@ -138,6 +138,18 @@ export function generoDesdeCategoria(categoria) {
 }
 
 /**
+ * Género con el que cuenta un libro en las estadísticas. Los guardados como
+ * «Fiction», de cuando no se traducía, van con «Ficción». Solo para pintar:
+ * el libro conserva el suyo.
+ * @param {string} [genero] Género guardado.
+ * @return {string|null} Género que se enseña, o null si no tiene.
+ */
+export function generoParaEstadisticas(genero) {
+    if (!genero || genero === SIN_GENERO) return null;
+    return clave(genero) === 'fiction' ? 'Ficción' : genero;
+}
+
+/**
  * Opciones del desplegable para un libro. Un género guardado que no esté en
  * la lista sale como una opción más: abrir y guardar no debe cambiarlo.
  * @param {string} [actual] Género que tiene el libro.

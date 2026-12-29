@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
     GENEROS, SIN_GENERO, OTRO_GENERO, MAX_GENERO,
-    generoDesdeCategoria, generoEscrito, opcionesDeGenero,
+    generoDesdeCategoria, generoEscrito, generoParaEstadisticas, opcionesDeGenero,
 } from '../generos.js';
 
 const valores = (actual) => opcionesDeGenero(actual).map((o) => o.valor);
@@ -62,6 +62,12 @@ test('lo escrito a mano: igual que uno de la lista, el de la lista', () => {
     // Lo escrito no se traduce: si pone «Fantasy» es lo que quiere.
     assert.equal(generoEscrito('Fantasy'), 'Fantasy');
     for (const v of ['', '  ', null, undefined]) assert.equal(generoEscrito(v), '');
+});
+
+test('en las estadísticas, «Fiction» cuenta como Ficción y el resto no cambia', () => {
+    for (const g of ['Fiction', 'fiction', ' FICTION ', 'Ficción']) assert.equal(generoParaEstadisticas(g), 'Ficción');
+    for (const g of ['Juvenile Fiction', 'Ciencia ficción', 'Romantasy']) assert.equal(generoParaEstadisticas(g), g);
+    for (const g of ['', null, undefined, SIN_GENERO]) assert.equal(generoParaEstadisticas(g), null);
 });
 
 test('las opciones: Sin género primero, Otro… al final, sin repetidos', () => {

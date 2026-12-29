@@ -15,7 +15,7 @@ import { app, auth, db } from './firebase-init.js';
 // Carga diferida de Chart.js y html2canvas (solo al abrir stats / exportar)
 import { loadChart, loadHtml2canvas } from './lazy-libs.js';
 import { exportarCanvas, descargarBlob } from './share-export.js';
-import { generoDesdeCategoria } from './generos.js';
+import { generoDesdeCategoria, generoParaEstadisticas } from './generos.js';
 import { montarSelectorGenero } from './selector-genero.js';
 import { planDeAislamiento } from './captura-aislada.js';
 import { TEMAS, periodoTema, temaActivo, temaDelPeriodo } from './tema-estacional.js';
@@ -2992,7 +2992,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const sel = document.getElementById('stats-genre-filter');
             if (!sel) return;
             const current = sel.value;
-            const genres = [...new Set(booksData.map(b => b.genre).filter(g => g && g !== 'Sin género'))].sort();
+            const genres = [...new Set(booksData.map(b => generoParaEstadisticas(b.genre)).filter(Boolean))].sort();
             sel.innerHTML = '<option value="">Todos los géneros</option>';
             genres.forEach(g => {
                 const opt = document.createElement('option');
@@ -3012,7 +3012,7 @@ document.addEventListener('DOMContentLoaded', () => {
             pieChartInst = barChartInst = genreChartInst = ratingChartInst = authorsChartInst = ritmoChartInst = moodChartInst = null;
 
             const genreFilter = document.getElementById('stats-genre-filter')?.value || '';
-            const data = genreFilter ? booksData.filter(b => b.genre === genreFilter) : booksData;
+            const data = genreFilter ? booksData.filter(b => generoParaEstadisticas(b.genre) === genreFilter) : booksData;
             const isDark = document.body.classList.contains('dark-mode');
             const tc = isDark ? '#E2E8F0' : '#4E443A';
             const gc = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
@@ -3033,7 +3033,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // — Géneros —
             const genreCounts = {};
-            data.forEach(b => { const g = (b.genre && b.genre !== 'Sin género') ? b.genre : null; if (g) genreCounts[g] = (genreCounts[g]||0) + 1; });
+            data.forEach(b => { const g = generoParaEstadisticas(b.genre); if (g) genreCounts[g] = (genreCounts[g]||0) + 1; });
             const sortedGenres = Object.entries(genreCounts).sort((a,b) => b[1]-a[1]).slice(0, 10);
 
             // — Valoraciones —
@@ -6029,7 +6029,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const shareStatsAsImage = async () => {
             mostrarToastShare();
             const genreFilter = document.getElementById('stats-genre-filter')?.value || '';
-            const data = genreFilter ? booksData.filter(b => b.genre === genreFilter) : booksData;
+            const data = genreFilter ? booksData.filter(b => generoParaEstadisticas(b.genre) === genreFilter) : booksData;
 
             const finished = data.filter(b => b.section === 'libros-terminados');
             const totalPags = data.reduce((s,b) => {
@@ -6045,7 +6045,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const favAuthor = Object.entries(authorCounts).sort((a,b)=>b[1]-a[1])[0]?.[0] || null;
 
             const genreCounts = {};
-            data.forEach(b => { const g = b.genre && b.genre !== 'Sin género' ? b.genre : null; if (g) genreCounts[g] = (genreCounts[g]||0)+1; });
+            data.forEach(b => { const g = generoParaEstadisticas(b.genre); if (g) genreCounts[g] = (genreCounts[g]||0)+1; });
             const favGenre = Object.entries(genreCounts).sort((a,b)=>b[1]-a[1])[0]?.[0] || null;
 
             const racha = lastUserData?.rachaActual || 0;
