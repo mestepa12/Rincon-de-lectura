@@ -38,3 +38,24 @@ export function esPaginaDeLaApp(portada, projectId) {
   const nuestro = HOSTS_PRODUCCION.includes(host) || LOCALES.includes(host) || deFirebase;
   return nuestro && !ES_IMAGEN.test(url.pathname);
 }
+
+/**
+ * Cambia `cover`, y nada más, en cada libro. Con la condición de que siga
+ * como cuando se leyó: lo que alguien edite entretanto no se pisa.
+ * @param {{doc: object, cover: string}[]} cambios Snapshots y portada nueva.
+ * @return {Promise<{hechos: number, saltados: number, fallidos: number}>}
+ */
+export async function escribirPortadas(cambios) {
+  const n = { hechos: 0, saltados: 0, fallidos: 0 };
+  for (const { doc, cover } of cambios) {
+    try {
+      await doc.ref.update({ cover }, { lastUpdateTime: doc.updateTime });
+      n.hechos++;
+    } catch (error) {
+      // 9 FAILED_PRECONDITION (ha cambiado) y 5 NOT_FOUND (lo han borrado).
+      if (error.code === 9 || error.code === 5) n.saltados++;
+      else n.fallidos++;
+    }
+  }
+  return n;
+}
