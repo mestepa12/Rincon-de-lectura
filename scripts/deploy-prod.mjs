@@ -89,6 +89,14 @@ try {
   await publicarPorPasos(pasos, (paso, i) => {
     console.log(color.negrita(`\n▶ Paso ${i + 1} de ${pasos.length}: ${paso.objetivo}\n`));
     return ejecutar('firebase', ['deploy', '--project', PROYECTO_PROD, ...paso.args], { env });
+  }, {
+    esperar: (ms) => {
+      console.log(color.amarillo(
+        `\nEsperando ${Math.ceil(ms / 1000)} s a que se apliquen las reglas antes de publicar la web.\n` +
+        'Si cortas ahora, las reglas quedan publicadas y la web no.',
+      ));
+      return new Promise((r) => setTimeout(r, ms));
+    },
   });
   console.log(color.verde('\n✓ Desplegado a producción.\n'));
 } catch (error) {

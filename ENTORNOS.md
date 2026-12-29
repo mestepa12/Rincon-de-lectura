@@ -259,6 +259,9 @@ los demás y dice qué quedó publicado. El orden lo fija
 `scripts/lib/pasos-despliegue.mjs`, no la CLI, y vale también para
 `--only hosting,firestore:rules`.
 
+Si se publican reglas, hosting no sale hasta que pasan 60 segundos, que es lo
+que pueden tardar en aplicarse. El tiempo de functions cuenta.
+
 ### Por qué no se puede desplegar a producción por error
 
 Tres capas, y la tercera es la que de verdad cierra:

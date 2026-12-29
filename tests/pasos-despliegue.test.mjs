@@ -40,6 +40,32 @@ test('lo que no se entiende se rechaza antes de empezar', () => {
   }
 });
 
+// Publica con un reloj de mentira; cada paso tarda lo que diga `tarda`.
+async function cronica(extra, tarda = {}) {
+  let t = 0;
+  const hechos = [];
+  await publicarPorPasos(pasosDeDespliegue(extra, REAL), async (p) => {
+    t += tarda[p.objetivo] ?? 0;
+    hechos.push(p.objetivo);
+  }, { ahora: () => t, esperar: async (ms) => { t += ms; hechos.push(ms); } });
+  return hechos;
+}
+
+test('con reglas, hosting sale 60 segundos después, no antes', async () => {
+  assert.deepEqual(await cronica([]), ['firestore', 'functions', 60_000, 'hosting']);
+  assert.deepEqual(await cronica(['--only', 'hosting,firestore:rules']), ['firestore:rules', 60_000, 'hosting']);
+  // Cuenta desde que acaban las reglas, y lo que tarde functions descuenta.
+  assert.deepEqual(await cronica([], { firestore: 90_000, functions: 20_000 }),
+    ['firestore', 'functions', 40_000, 'hosting']);
+  assert.deepEqual(await cronica([], { functions: 70_000 }), ['firestore', 'functions', 'hosting']);
+});
+
+test('sin reglas o sin hosting no se espera', async () => {
+  assert.deepEqual(await cronica(['--only', 'functions,hosting']), ['functions', 'hosting']);
+  assert.deepEqual(await cronica(['--only', 'firestore:indexes,hosting']), ['firestore:indexes', 'hosting']);
+  assert.deepEqual(await cronica(['--only', 'firestore,functions']), ['firestore', 'functions']);
+});
+
 test('si fallan las reglas no se publica nada más', async () => {
   const hechos = [];
   await assert.rejects(publicarPorPasos(pasosDeDespliegue([], REAL), async (p) => {

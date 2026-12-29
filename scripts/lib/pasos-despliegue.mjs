@@ -8,11 +8,16 @@
 /** Reglas e índices, luego el servidor, y la web al final. */
 export const ORDEN = ['firestore', 'functions', 'hosting'];
 
+// Lo que pueden tardar en aplicarse unas reglas ya publicadas.
+export const MARGEN_REGLAS_MS = 60_000;
+
 // Claves de firebase.json que no se despliegan.
 const NO_SE_DESPLIEGAN = ['$schema', 'emulators'];
 
 const lista = (texto) => texto.split(',').map((t) => t.trim()).filter(Boolean);
 const parte = (objetivo) => objetivo.split(':')[0];
+const llevaReglas = ({ objetivo }) => lista(objetivo).some((o) => o === 'firestore' || o === 'firestore:rules');
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Parte un despliegue en pasos ordenados, uno por cada parte del proyecto.
@@ -64,14 +69,23 @@ export function pasosDeDespliegue(extra, config) {
 }
 
 /**
- * Ejecuta los pasos de uno en uno y se para en el primero que falle.
+ * Ejecuta los pasos de uno en uno y se para en el primero que falle. Entre
+ * las reglas y hosting deja pasar MARGEN_REGLAS_MS: lo que tarde functions
+ * cuenta, y solo se espera lo que falte.
  * @param {{objetivo: string, args: string[]}[]} pasos
  * @param {(paso: object, i: number) => Promise<unknown>} publicar
+ * @param {{esperar?: (ms: number) => Promise<unknown>, ahora?: () => number}} [reloj]
  */
-export async function publicarPorPasos(pasos, publicar) {
+export async function publicarPorPasos(pasos, publicar, { esperar = dormir, ahora = Date.now } = {}) {
+  let reglasPublicadas = null;
   for (const [i, paso] of pasos.entries()) {
+    if (parte(paso.objetivo) === 'hosting' && reglasPublicadas !== null) {
+      const falta = reglasPublicadas + MARGEN_REGLAS_MS - ahora();
+      if (falta > 0) await esperar(falta);
+    }
     try {
       await publicar(paso, i);
+      if (llevaReglas(paso)) reglasPublicadas = ahora();
     } catch (error) {
       const nombres = (l) => l.map((p) => p.objetivo).join(', ') || 'nada';
       throw new Error(
