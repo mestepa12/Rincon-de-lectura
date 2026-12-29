@@ -16,10 +16,10 @@
 
     { "id": "c09", "texto": "Un libro que no sea novela" },
     { "id": "c10", "texto": "Un libro de entre 200 y 300 páginas" },
-    { "id": "c11", "texto": "Uno que dejaste a medias" },
+    { "id": "c11", "texto": "Uno que llevaba meses esperándote" },
     { "id": "c12", "texto": "La primera novela de su autor" },
 
-    { "id": "c13", "texto": "Un libro de tu Lista de deseos" },
+    { "id": "c13", "texto": "Un libro que elegiste por la portada" },
     { "id": "c14", "texto": "Uno que te haga reír" },
     { "id": "c15", "texto": "Fantasía" },
     { "id": "c16", "texto": "Un libro escrito por una mujer" }
