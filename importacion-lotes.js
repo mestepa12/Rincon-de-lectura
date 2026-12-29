@@ -12,8 +12,12 @@
  */
 export const TAMANOS_LOTE = [400, 25, 1];
 
-/** Tiempo sin noticias del servidor antes de dejar de esperar. */
-export const ESPERA_SIN_NOTICIAS_MS = 20000;
+/**
+ * Tiempo sin noticias del servidor antes de avisar de que va lento. Holgado a
+ * propósito: en WebKit (iPhone), tras un lote rechazado, se han medido 23 y
+ * 45 segundos con la conexión bien.
+ */
+export const ESPERA_SIN_NOTICIAS_MS = 60000;
 
 /** Libros que se nombran como mucho en el aviso. */
 const MAX_TITULOS = 5;
@@ -96,17 +100,18 @@ export function avisoFallidos({ dentro, fuera }) {
 }
 
 /**
- * Aviso de que la conexión no responde y hay libros sin confirmar.
+ * Aviso de que está tardando y hay libros sin confirmar. No habla de fallo de
+ * conexión: desde aquí no se distingue de un servidor lento.
  * @param {{dentro: number, pendientes: number, fallidos: number}} datos
  * @return {{title: string, message: string, confirmText: string, cancelText: null}}
  */
 export function avisoPendientes({ dentro, pendientes, fallidos }) {
     return {
-        title: 'La conexión no responde',
-        message: `Han entrado: ${dentro}\nEsperando conexión: ${pendientes}` +
+        title: 'Está tardando más de lo normal',
+        message: `Han entrado: ${dentro}\nGuardándose todavía: ${pendientes}` +
             `${fallidos ? `\nNo han entrado: ${fallidos}` : ''}\n\n` +
-            'Los que esperan se guardarán solos en cuanto vuelva la conexión, y te diremos si ha faltado alguno. ' +
-            'Deja esta página abierta y no importes el archivo otra vez: saldrían repetidos.',
+            'La importación sigue en marcha y te avisaremos cuando termine. ' +
+            'No cierres esta página ni importes el archivo otra vez: los libros saldrían repetidos.',
         confirmText: 'Entendido',
         cancelText: null,
     };

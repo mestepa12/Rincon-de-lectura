@@ -6106,7 +6106,7 @@ document.addEventListener('DOMContentLoaded', () => {
             importGoodreadsBtn.addEventListener('click', async () => {
                 if (viewingFriendLibrary) { notify('Solo puedes importar en tu propia biblioteca.', 'info'); return; }
                 if (importacionPendiente) {
-                    notify('Tu importación sigue esperando conexión. Se guardará sola: no hace falta repetirla.', 'info');
+                    notify('Tu importación sigue en marcha. Te avisaremos cuando termine: no hace falta repetirla.', 'info');
                     return;
                 }
                 if (importacionFallida) {

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    TAMANOS_LOTE, tamanoLote, enviarPorLotes, avisoFallidos, avisoPendientes, avisoCompleta,
+    TAMANOS_LOTE, ESPERA_SIN_NOTICIAS_MS, tamanoLote, enviarPorLotes, avisoFallidos, avisoPendientes, avisoCompleta,
 } from '../importacion-lotes.js';
 
 const lista = (n) => Array.from({ length: n }, (_, i) => i);
@@ -12,6 +12,10 @@ const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 test('los lotes caben en Firestore (500) y acaban de uno en uno', () => {
     assert.ok(TAMANOS_LOTE.every((n) => n >= 1 && n <= 500));
     assert.deepEqual([0, 1, 2, 3, 9].map(tamanoLote), [400, 25, 1, 1, 1]);
+});
+
+test('la espera deja margen a lo medido en WebKit (45 s)', () => {
+    assert.equal(ESPERA_SIN_NOTICIAS_MS, 60000);
 });
 
 test('todo bien: cada libro se envía una vez', async () => {
@@ -87,8 +91,10 @@ test('con pocos, dice cuáles; uno solo va en singular', () => {
 
 test('los avisos de espera y de final llevan sus cifras', () => {
     const espera = avisoPendientes({ dentro: 400, pendientes: 50, fallidos: 0 });
-    assert.match(espera.message, /Han entrado: 400\nEsperando conexión: 50\n\n/);
+    assert.match(espera.message, /Han entrado: 400\nGuardándose todavía: 50\n\n/);
     assert.equal(espera.cancelText, null);
+    assert.match(espera.message, /No cierres esta página/);
+    assert.doesNotMatch(espera.title + espera.message, /conexión|error|fall/i);
     assert.match(avisoPendientes({ dentro: 0, pendientes: 1, fallidos: 3 }).message, /No han entrado: 3/);
     assert.match(avisoCompleta({ total: 1, sinIsbn: 0 }), /\n1 libro importado desde/);
     assert.match(avisoCompleta({ total: 450, sinIsbn: 2 }), /\n450 libros importados desde Goodreads.*2 sin ISBN/s);

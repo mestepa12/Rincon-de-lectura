@@ -166,12 +166,12 @@ if (toca('corte')) {
     await page.evaluate(() => { window.__espera = 1500; });
     await ctx.setOffline(true);
     await elegirArchivo(page, csv('corte', 30));
-    d = await dialogo(page, 'La conexión no responde');
-    comprobar(/Han entrado: 0 Esperando conexión: 30 /.test(d.texto) && d.cancelar === 0, 'dice cuántos esperan, con un solo botón');
+    d = await dialogo(page, 'Está tardando más de lo normal');
+    comprobar(/Han entrado: 0 Guardándose todavía: 30 /.test(d.texto) && d.cancelar === 0, 'dice cuántos esperan, con un solo botón');
     await d.pulsar('confirm');
     await libre(page);
     await pulsarImportar(page);
-    comprobar(await page.getByText('sigue esperando conexión').first().waitFor().then(() => true, () => false), 'no deja importar otra vez mientras tanto');
+    comprobar(await page.getByText('sigue en marcha. Te').first().waitFor().then(() => true, () => false), 'no deja importar otra vez mientras tanto');
     await ctx.setOffline(false);
     await page.getByText('30 libros importados desde Goodreads').waitFor({ timeout: 40000 }).catch(() => {});
     hay = await titulos('corte');
@@ -179,7 +179,7 @@ if (toca('corte')) {
     comprobar(JSON.stringify(await eventos(page)) === '[30]', 'y entonces se cuenta y se avisa');
     await ctx.setOffline(true);
     await elegirArchivo(page, csv('corte2', 5));
-    await dialogo(page, 'La conexión no responde');
+    await dialogo(page, 'Está tardando más de lo normal');
     await ctx.setOffline(false);
     comprobar(await page.locator('dialog.app-dialog[open]').waitFor({ state: 'detached', timeout: 40000 }).then(() => true, () => false),
         'si el aviso sigue abierto al volver la conexión, se cierra solo');
@@ -212,7 +212,7 @@ if (CAPTURAS && toca('fotos')) {
         await p.evaluate(() => { window.__espera = 1500; });
         await c.setOffline(true);
         await elegirArchivo(p, csv('foto', 30));
-        await dialogo(p, 'La conexión no responde');
+        await dialogo(p, 'Está tardando más de lo normal');
         await p.waitForTimeout(700);
         await p.screenshot({ path: `${CAPTURAS}/conexion-${v.n}.png` });
         await c.close();
