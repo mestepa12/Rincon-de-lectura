@@ -1,4 +1,5 @@
-// La ficha de un libro sin portada enseña el mismo dibujo que la biblioteca.
+// El dibujo de «sin portada»: el mismo, y en crema, en la ficha, la biblioteca,
+// las recomendaciones y el chat.
 //
 // Con los emuladores y el dev server en marcha:
 //   npm run dev:emu          (en otra terminal)
@@ -6,8 +7,8 @@
 //   node tests/e2e/ficha-sin-portada.mjs [carpeta-de-capturas]
 //
 // Antes salía el icono de imagen rota, tanto sin portada como con una que no
-// carga. Con carpeta de capturas, la ficha en claro y oscuro, móvil y
-// escritorio.
+// carga, y en el resto de sitios el fondo era negro en vez de crema. Con
+// carpeta de capturas, los cuatro sitios en claro y oscuro, móvil y escritorio.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(new URL('../../package.json', import.meta.url));
@@ -38,11 +39,11 @@ const portadaGuardada = async (id) => (await pedir(`/books/${id}`)).fields.cover
 const usuaria = (await pedir('/books/seed-anaprueba-0')).fields?.userId.stringValue;
 if (!usuaria) { console.log('  ✗ faltan los datos de prueba (npm run emu:semilla)'); process.exit(1); }
 const creados = [];
-const crearLibro = async (sufijo, cover) => {
+const crearLibro = async (sufijo, cover, extra = {}) => {
     const id = `${MARCA}-${sufijo}`;
     await pedir(`/books/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: aCampos({
         userId: usuaria, title: 'La ciudad de cristal', author: 'Paul Auster', cover, section: 'libros-terminados',
-        totalPages: 200, currentPage: 200, notes: '', genre: 'Ficción' }) }) });
+        totalPages: 200, currentPage: 200, notes: '', genre: 'Ficción', ...extra }) }) });
     creados.push(id);
     return id;
 };
@@ -92,6 +93,41 @@ const ensena = async (page, src) => {
 
 const ids = { vacia: await crearLibro('vacia', ''), rota: await crearLibro('rota', ROTA),
     pagina: await crearLibro('pagina', `${APP}/biblioteca.html`), buena: await crearLibro('buena', BUENA) };
+// Bea es amiga de Ana y le ha mandado un libro sin portada.
+const amiga = (await pedir('/books/seed-beaprueba-3')).fields.userId.stringValue;
+const chat = `/chats/${[usuaria, amiga].sort().join('_')}`;
+const deApoyo = [];
+const crearDoc = async (ruta, fields) => {
+    if ((await pedir(ruta)).fields) return; // ya estaba: ni se pisa ni se borra
+    await pedir(ruta, { method: 'PATCH', body: JSON.stringify({ fields }) });
+    deApoyo.push(ruta);
+};
+const ahora = { timestampValue: new Date().toISOString() };
+await crearDoc(`/users/${usuaria}/friends/${amiga}`, { ...aCampos({ friendUid: amiga, friendUsername: 'BeaPrueba' }), since: ahora });
+await crearDoc(`/users/${amiga}/friends/${usuaria}`, { ...aCampos({ friendUid: usuaria, friendUsername: 'AnaPrueba' }), since: ahora });
+await crearDoc(`${chat}/messages/${MARCA}`, { ...aCampos({ from: amiga, to: usuaria, type: 'book' }), timestamp: ahora,
+    book: { mapValue: { fields: aCampos({ title: 'La ciudad de cristal', author: 'Paul Auster', cover: '', totalPages: 200 }) } } });
+await crearLibro('pendiente', '', { title: 'Leviatán', section: 'proximas-lecturas', currentPage: 0 });
+
+const abrirRecomendaciones = async (page) => {
+    await page.evaluate(() => document.getElementById('recommend-btn').click());
+    await page.waitForSelector('#recommend-modal[open] .recommend-cover');
+};
+const abrirChat = async (page) => {
+    await page.goto(`${APP}/biblioteca.html?chat=${amiga}`);
+    await page.waitForSelector('#chat-modal[open] .chat-book-card img');
+};
+/** Color del fondo del dibujo, leído de la imagen ya pintada. */
+const fondo = (page, sel) => page.locator(sel).first().evaluate(async (img) => {
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = 120; c.height = 180;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0, 120, 180);
+    return [...g.getImageData(15, 40, 1, 1).data].join();
+});
+const CREMA = '244,237,231,255'; // #f4ede7
+
 const { ctx, page } = await abrir();
 await page.waitForSelector(`.book[data-id="${ids.vacia}"]`, { state: 'attached' });
 const DIBUJO = await page.locator(`.book[data-id="${ids.vacia}"] .book-cover`).getAttribute('src');
@@ -135,6 +171,19 @@ await page.click('#edit-book-btn');
 await page.fill('#edit-cover', '');
 await page.click('#edit-book-form button[type=submit]');
 comprobar(await ensena(page, DIBUJO), `quitarla con el lápiz deja el dibujo (${(await srcFicha(page))?.slice(0, 20)})`);
+
+console.log('\n▶ En crema, en los cuatro sitios\n');
+const comprobarFondo = async (sitio, sel) => {
+    const color = await fondo(page, sel);
+    comprobar(await page.locator(sel).first().getAttribute('src') === DIBUJO && color === CREMA, `${sitio}: ${color}`);
+};
+await comprobarFondo('ficha', '#detail-cover');
+await cerrarFicha(page);
+await comprobarFondo('biblioteca', `.book[data-id="${ids.vacia}"] .book-cover`);
+await abrirRecomendaciones(page);
+await comprobarFondo('recomendaciones', '#recommend-modal .recommend-cover');
+await abrirChat(page);
+await comprobarFondo('chat', '#chat-modal .chat-book-card img');
 await ctx.close();
 
 if (CAPTURAS) {
@@ -145,15 +194,26 @@ if (CAPTURAS) {
         { n: 'movil-oscuro', ancho: 390, alto: 844, movil: true, oscuro: true },
     ].map(async (v) => {
         const { ctx: c, page: p } = await abrir(v);
+        const foto = async (sitio) => {
+            await p.waitForTimeout(800);
+            await p.screenshot({ path: `${CAPTURAS}/${sitio}-${v.n}.png` });
+        };
+        await p.locator(`.book[data-id="${ids.vacia}"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await foto('biblioteca');
         await abrirFicha(p, ids.vacia);
-        await p.waitForTimeout(800);
-        await p.screenshot({ path: `${CAPTURAS}/ficha-${v.n}.png` });
+        await foto('ficha');
+        await cerrarFicha(p);
+        await abrirRecomendaciones(p);
+        await foto('recomendaciones');
+        await abrirChat(p);
+        await foto('chat');
         await c.close();
     }));
     console.log(`\n  Capturas en ${CAPTURAS}`);
 }
 
 for (const id of creados) await pedir(`/books/${id}`, { method: 'DELETE' });
+for (const ruta of deApoyo) await pedir(ruta, { method: 'DELETE' });
 await browser.close();
 console.log(fallos.length ? `\n✗ ${fallos.length} fallos:\n  - ${fallos.join('\n  - ')}` : '\n✓ todo bien');
 process.exitCode = fallos.length ? 1 : 0;

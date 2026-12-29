@@ -708,8 +708,9 @@ document.addEventListener('DOMContentLoaded', () => {
             return '';
         };
 
-        // Placeholder SVG para portadas que fallan al cargar
-        const COVER_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 180"><rect width="120" height="180" fill="%23f4ede7" rx="4"/><text x="60" y="105" text-anchor="middle" font-size="48" font-family="sans-serif">&#x1F4D6;</text></svg>')}`;
+        // Placeholder SVG para portadas que fallan al cargar. El color va con #
+        // normal: encodeURIComponent ya lo escapa, y con %23 salía negro.
+        const COVER_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 180"><rect width="120" height="180" fill="#f4ede7" rx="4"/><text x="60" y="105" text-anchor="middle" font-size="48" font-family="sans-serif">&#x1F4D6;</text></svg>')}`;
 
         /** Pone la portada; si no hay, o no carga, el dibujo de «sin portada». */
         const ponerPortada = (img, cover) => {
