@@ -16,6 +16,7 @@ import { app, auth, db } from './firebase-init.js';
 import { loadChart, loadHtml2canvas } from './lazy-libs.js';
 import { exportarCanvas, descargarBlob } from './share-export.js';
 import { generoDesdeCategoria, generoParaEstadisticas } from './generos.js';
+import { enviarPorLotes, tamanoLote, avisoFallidos, avisoPendientes, avisoCompleta } from './importacion-lotes.js';
 import { montarSelectorGenero } from './selector-genero.js';
 import { planDeAislamiento } from './captura-aislada.js';
 import { TEMAS, periodoTema, temaActivo, temaDelPeriodo } from './tema-estacional.js';
@@ -5493,6 +5494,72 @@ document.addEventListener('DOMContentLoaded', () => {
                 'success');
         };
 
+        // Libros de la última importación que no han entrado, para poder
+        // reintentarlos sin volver a elegir el archivo. Solo en memoria.
+        let importacionFallida = null;
+        // Hay lotes guardados en este navegador esperando conexión.
+        let importacionPendiente = false;
+
+        /**
+         * Envía libros de Goodreads y cuenta cómo ha ido. Cada uno lleva su
+         * referencia ya creada: reintentar escribe en el mismo documento, así
+         * que no puede salir repetido.
+         * @param {object} tanda
+         * @param {{ref: object, datos: object}[]} tanda.libros Los que se envían.
+         * @param {number} tanda.dentro Los que ya entraron en intentos anteriores.
+         * @param {number} tanda.intento 0 la primera vez.
+         * @param {number} tanda.sinIsbn Para el aviso final.
+         */
+        const subirGoodreads = async ({ libros, dentro, intento, sinIsbn }) => {
+            importacionFallida = null;
+
+            const contar = async ({ hechos, fallidos, errores }) => {
+                const yaDentro = dentro + hechos.length;
+                if (fallidos.length === 0) {
+                    // Todos confirmados por el servidor, también los de los
+                    // reintentos. La restauración del CSV propio no cuenta.
+                    enviarEvento('goodreads_import_complete', { book_count: yaDentro });
+                    notify(avisoCompleta({ total: yaDentro, sinIsbn }), 'success');
+                    return;
+                }
+                console.error('Importación de Goodreads: lotes sin guardar:', ...errores);
+                importacionFallida = { libros: fallidos, dentro: yaDentro, intento: intento + 1, sinIsbn };
+                await ofrecerReintento();
+            };
+
+            const r = await enviarPorLotes(libros, {
+                tamano: tamanoLote(intento),
+                enviar: (lote) => {
+                    const batch = writeBatch(db);
+                    lote.forEach(({ ref, datos }) => batch.set(ref, datos));
+                    return batch.commit();
+                },
+            });
+            if (r.pendientes.length === 0) { await contar(r); return; }
+
+            // Sin conexión no hay nada que reintentar: Firestore ya tiene los
+            // lotes guardados y los manda al volver. Entonces se cuenta.
+            importacionPendiente = true;
+            const aviso = new AbortController();
+            r.alTerminar.then((final) => {
+                importacionPendiente = false;
+                aviso.abort();
+                return contar(final);
+            });
+            await confirmDialog({ ...avisoPendientes({
+                dentro: dentro + r.hechos.length, pendientes: r.pendientes.length, fallidos: r.fallidos.length,
+            }), signal: aviso.signal });
+        };
+
+        /** Enseña lo que ha faltado y, si quiere, lo reintenta. */
+        const ofrecerReintento = async () => {
+            const tanda = importacionFallida;
+            const reintentar = await confirmDialog(avisoFallidos({
+                dentro: tanda.dentro, fuera: tanda.libros.map((l) => l.datos.title),
+            }));
+            if (reintentar) await subirGoodreads(tanda);
+        };
+
         // Parser CSV propio en vez de split(','): la exportación de Goodreads
         // lleva comas, comillas y saltos de línea dentro de títulos y reseñas.
         const importGoodreadsCSV = async (file) => {
@@ -5616,29 +5683,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 return { ...rest, cover };
             }));
 
-            // ── Paso 3: writeBatch en lotes de 400 ──────────────────────────
-            const BATCH_SIZE = 400;
-            let imported = 0;
-            for (let i = 0; i < books.length; i += BATCH_SIZE) {
-                const batch = writeBatch(db);
-                books.slice(i, i + BATCH_SIZE).forEach(book => {
-                    batch.set(doc(collection(db, 'books')), book);
-                });
-                await batch.commit();
-                imported += Math.min(BATCH_SIZE, books.length - i);
-            }
-            // Todos los lotes confirmados por el servidor (un lote que falla
-            // lanza y no llega aquí). La restauración del CSV propio no cuenta.
-            enviarEvento('goodreads_import_complete', { book_count: imported });
-
-            const sinIsbn = parsed.filter(b => !b._isbn13).length;
-            notify(
-                `✅ Importación completada.\n` +
-                `${imported} libro${imported !== 1 ? 's' : ''} importados desde Goodreads.\n\n` +
-                `Portadas: Open Library (ISBN) · Google Books (${sinIsbn} sin ISBN).\n` +
-                `Las portadas que no carguen mostrarán un icono genérico.`,
-                'success'
-            );
+            // ── Paso 3: enviar por lotes y contar cuántos entran ────────────
+            await subirGoodreads({
+                libros: books.map((datos) => ({ ref: doc(collection(db, 'books')), datos })),
+                dentro: 0,
+                intento: 0,
+                sinIsbn: parsed.filter(b => !b._isbn13).length,
+            });
         };
 
         // --- ASIGNACIÓN DE EVENTOS ---
@@ -6052,17 +6103,31 @@ document.addEventListener('DOMContentLoaded', () => {
         const importGoodreadsBtn = document.getElementById('import-goodreads-btn');
         const importCsvInput     = document.getElementById('import-csv');
         if (importGoodreadsBtn && importCsvInput) {
-            importGoodreadsBtn.addEventListener('click', () => {
+            importGoodreadsBtn.addEventListener('click', async () => {
                 if (viewingFriendLibrary) { notify('Solo puedes importar en tu propia biblioteca.', 'info'); return; }
+                if (importacionPendiente) {
+                    notify('Tu importación sigue en marcha. Te avisaremos cuando termine: no hace falta repetirla.', 'info');
+                    return;
+                }
+                if (importacionFallida) {
+                    const n = importacionFallida.libros.length;
+                    const reintentar = await confirmDialog({
+                        title: 'Tienes una importación a medias',
+                        message: `${n === 1 ? 'Falta 1 libro' : `Faltan ${n} libros`} de la última vez.\n\n` +
+                                 'Si eliges el mismo archivo, los que ya entraron saldrán repetidos.',
+                        confirmText: n === 1 ? 'Reintentar ese libro' : `Reintentar los ${n}`,
+                        cancelText: 'Elegir otro archivo',
+                    });
+                    if (reintentar === null) return;
+                    if (reintentar) { await conBotonOcupado(() => subirGoodreads(importacionFallida)); return; }
+                }
                 importCsvInput.click();
             });
-            importCsvInput.addEventListener('change', async (e) => {
-                const file = e.target.files[0];
-                if (!file) return;
+            const conBotonOcupado = async (tarea) => {
                 importGoodreadsBtn.disabled = true;
                 importGoodreadsBtn.textContent = '⏳ Importando…';
                 try {
-                    await importGoodreadsCSV(file);
+                    await tarea();
                 } catch (err) {
                     console.error('Error importando Goodreads:', err);
                     notify('Error durante la importación:\n' + err.message, 'error');
@@ -6071,6 +6136,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     importGoodreadsBtn.innerHTML = '<span class="mi-ico">&#128229;</span> Importar de Goodreads';
                     importCsvInput.value = '';
                 }
+            };
+            importCsvInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (file) conBotonOcupado(() => importGoodreadsCSV(file));
             });
         }
 

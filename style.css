@@ -3291,6 +3291,7 @@ button.quiz-repetir { background: none; border: none; padding: 0; cursor: pointe
     padding: 0;
 }
 .app-dialog-text {
+    overflow-wrap: anywhere; /* títulos larguísimos sin espacios */
     margin: 0 0 1.25rem;
     font-size: 0.95rem;
     line-height: 1.5;

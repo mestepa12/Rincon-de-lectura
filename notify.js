@@ -100,19 +100,24 @@ const makeButton = (text, className) => {
     return btn;
 };
 
-// Sustituto de confirm(): resuelve true/false. ESC o clic fuera cuentan como "no".
-export function confirmDialog({ title = '¿Seguro?', message = '', confirmText = 'Aceptar', cancelText = 'Cancelar', danger = false } = {}) {
+// Sustituto de confirm(): resuelve true/false. ESC o clic fuera cuentan como "no",
+// pero resuelven null, por si el botón de cancelar hace algo más que cerrar.
+// Con cancelText: null queda un solo botón, para avisos que hay que leer.
+// Con signal (AbortSignal) se cierra solo cuando el aviso deja de ser cierto.
+export function confirmDialog({ title = '¿Seguro?', message = '', confirmText = 'Aceptar', cancelText = 'Cancelar', danger = false, signal = null } = {}) {
     return new Promise((resolve) => {
         const { dialog, actions } = buildDialog({ title, message, danger });
+        signal?.addEventListener('abort', () => dialog.close(), { once: true });
 
         const confirmBtn = makeButton(confirmText, 'app-dialog-confirm');
-        const cancelBtn = makeButton(cancelText, 'app-dialog-cancel');
-        actions.append(confirmBtn, cancelBtn);
+        const cancelBtn = makeButton(cancelText || '', 'app-dialog-cancel');
+        actions.append(confirmBtn);
+        if (cancelText) actions.append(cancelBtn);
 
-        let result = false;
+        let result = null;
         confirmBtn.addEventListener('click', () => { result = true; dialog.close(); });
-        cancelBtn.addEventListener('click', () => dialog.close());
-        dialog.addEventListener('cancel', () => { result = false; });
+        cancelBtn.addEventListener('click', () => { result = false; dialog.close(); });
+        dialog.addEventListener('cancel', () => { result = null; });
         dialog.addEventListener('close', () => resolve(result), { once: true });
 
         document.body.appendChild(dialog);
