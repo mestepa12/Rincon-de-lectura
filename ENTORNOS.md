@@ -253,6 +253,12 @@ terminal interactiva, así que tampoco se puede automatizar.
 Antes de pedirla enseña qué se va a desplegar, a qué proyecto, en qué rama
 estás y si hay cambios sin commitear.
 
+Publica por pasos, con una sola confirmación: primero Firestore (reglas e
+índices), luego functions y al final hosting. Si un paso falla, no sigue con
+los demás y dice qué quedó publicado. El orden lo fija
+`scripts/lib/pasos-despliegue.mjs`, no la CLI, y vale también para
+`--only hosting,firestore:rules`.
+
 ### Por qué no se puede desplegar a producción por error
 
 Tres capas, y la tercera es la que de verdad cierra:
