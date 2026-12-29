@@ -29,6 +29,9 @@ export function montarPantallaAnios({ libros, enviar, avisar, ponerPortada }) {
     // Lo último que se puso, para deshacerlo. Dura hasta que se pone otro año
     // o se cierra la pantalla, sin reloj: quien lee despacio llega igual.
     let ultimo = null;
+    // Último cambio pedido para cada libro (id → cambio). Un reintento de otro
+    // anterior ya no manda: ver `vigente` en guardarEnLotes().
+    const ultimaOrden = new Map();
     let pintado = '';
     // Los recién deshechos: al volver a la lista salen elegidos, para darles
     // el año bueno, salvo que ya se esté eligiendo otro grupo. Mezclarlos
@@ -161,11 +164,18 @@ export function montarPantallaAnios({ libros, enviar, avisar, ponerPortada }) {
     };
 
     /** Guarda y avisa si algo no entra. Firestore lo enseña al momento. */
-    const guardar = async (cambio, anio, vigente) => {
-        const { fallidos } = await guardarEnLotes(cambio.ids.map((id) => ({ id, anio })), {
+    const guardar = async (cambio) => {
+        for (const id of cambio.ids) ultimaOrden.set(id, cambio);
+        // Tampoco se reintenta si la fecha ha cambiado en otro sitio: la ficha
+        // u otro dispositivo.
+        const vigente = ({ id }) => {
+            const fecha = (libros() ?? []).find((l) => l.id === id)?.fechaFin;
+            return ultimaOrden.get(id) === cambio && (!fecha || [cambio.anio, cambio.antes].includes(fecha));
+        };
+        const { fallidos } = await guardarEnLotes(cambio.ids.map((id) => ({ id, anio: cambio.anio })), {
             enviar, vigente, alTardar: () => avisar(TEXTO_LENTO, 'info'),
         });
-        if (!fallidos.length || !vigente()) return;
+        if (!fallidos.length) return;
         avisar(textoFallidos(fallidos.length), 'error');
         const fuera = new Set(fallidos.map((f) => f.id));
         cambio.ids = cambio.ids.filter((id) => !fuera.has(id));
@@ -175,20 +185,19 @@ export function montarPantallaAnios({ libros, enviar, avisar, ponerPortada }) {
 
     const ponerAnio = (anio) => {
         if (!elegidos.size) return;
-        const cambio = { ids: [...elegidos], anio: String(anio), deshecho: false };
+        const cambio = { ids: [...elegidos], anio: String(anio) };
         ultimo = cambio;
         elegidos.clear();
         aReelegir = [];
         abrirOtros(false);
         pintarElegidos();
         $('anios-deshacer').focus();
-        guardar(cambio, cambio.anio, () => !cambio.deshecho);
+        guardar(cambio);
     };
 
     const deshacer = () => {
         const cambio = ultimo;
         if (!cambio) return;
-        cambio.deshecho = true;
         ultimo = null;
         // Si entre medias se cambió la fecha en otro sitio, no se toca. Sin
         // fecha sí: es que lo recién guardado aún no ha llegado a la lista.
@@ -197,7 +206,7 @@ export function montarPantallaAnios({ libros, enviar, avisar, ponerPortada }) {
         aReelegir = ids;
         pintarBarra();
         dialogo.focus();
-        guardar({ ids }, null, () => true);
+        guardar({ ids, anio: null, antes: cambio.anio });
     };
 
     const { recientes, otros } = aniosParaElegir();

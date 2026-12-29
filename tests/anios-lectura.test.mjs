@@ -83,12 +83,16 @@ test('si no entra nada, no se prueban cientos uno a uno', async (t) => {
     assert.equal(r.fallidos.length, 200);
 });
 
-test('si se deshace mientras falla, no se reintenta', async (t) => {
+test('lo que ha recibido otra orden mientras fallaba no se reintenta, y lo demás sí', async (t) => {
     callado(t);
-    let envios = 0;
-    let vigente = true;
-    await guardarEnLotes(muchos(3), { vigente: () => vigente, enviar: async () => { envios++; vigente = false; throw new Error('x'); } });
-    assert.equal(envios, 1);
+    const lotes = [];
+    const conOtraOrden = new Set();
+    const r = await guardarEnLotes(muchos(3), {
+        vigente: (x) => !conOtraOrden.has(x),
+        enviar: async (l) => { lotes.push(l); if (lotes.length === 1) { conOtraOrden.add(1); throw new Error('x'); } },
+    });
+    assert.deepEqual(lotes, [[0, 1, 2], [0, 2]]);
+    assert.deepEqual(r, { hechos: [0, 2], fallidos: [] });
 });
 
 test('si tarda, avisa y sigue esperando a que entre', async () => {

@@ -5,9 +5,11 @@
 //   npm run emu:semilla      (la primera vez)
 //   node tests/e2e/anios-lectura.mjs [carpeta-de-capturas]
 //
-// SOLO=flujo|deshacer|cerrar|buscar|aviso|borrado|sinred|muchos|teclado|amiga|fotos para un caso suelto.
+// SOLO=flujo|deshacer|cerrar|rapido|rechazo|reintento|averia|buscar|aviso|borrado|sinred|muchos|teclado|amiga|fotos
+// para un caso suelto. «rapido», «rechazo» y «reintento» cambian un momento las reglas del
+// emulador para provocar rechazos: no pasar a la vez que otras pruebas.
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { TEMAS, periodoTema } from '../../tema-estacional.js';
 const require = createRequire(new URL('../../package.json', import.meta.url));
 const motor = require('@playwright/test')[process.env.NAVEGADOR || 'chromium'];
@@ -71,17 +73,42 @@ const pendientes = async () => (await pedir(':runQuery', { method: 'POST', body:
     where: { fieldFilter: { field: { fieldPath: 'userId' }, op: 'EQUAL', value: { stringValue: ana } } } } }) }))
     .filter((x) => x.document?.fields.section.stringValue === 'libros-terminados' && !x.document.fields.fechaFin).length;
 
+/**
+ * Añade una condición para editar libros en las reglas del emulador, o las deja
+ * como están en el repo. Así el rechazo es de verdad: Firestore deshace lo que
+ * ya enseñaba, que es de donde salen las carreras.
+ */
+const REGLAS = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const reglas = async (condicion = '') => {
+    const editar = 'allow update: if request.auth != null\n                    && resource.data.userId == request.auth.uid';
+    if (REGLAS.split(editar).length !== 2) throw new Error('no se encuentra la regla de editar libros');
+    const r = await fetch('http://127.0.0.1:8080/emulator/v1/projects/mi-rincon-de-lectura:securityRules', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules',
+            content: condicion ? REGLAS.replace(editar, `${editar} && (${condicion})`) : REGLAS }] } }) });
+    if (!r.ok) throw new Error(await r.text());
+    await new Promise((s) => setTimeout(s, 300));
+};
+
 const browser = await motor.launch();
 const MOVIL = { ancho: 390, alto: 844, movil: true };
-const abrir = async ({ ancho = 1280, alto = 800, oscuro = false, movil = false, navidad = false } = {}) => {
+const abrir = async ({ ancho = 1280, alto = 800, oscuro = false, movil = false, tema = null, sabotaje = null } = {}) => {
     const ctx = await browser.newContext({ viewport: { width: ancho, height: alto }, isMobile: movil, hasTouch: movil,
         deviceScaleFactor: movil ? 2 : 1, colorScheme: oscuro ? 'dark' : 'light', serviceWorkers: 'block' });
     ctx.setDefaultTimeout(Number(process.env.TIEMPO) || 15000);
     const guardado = { theme: oscuro ? 'dark' : 'light',
         rincon_consentimiento: JSON.stringify({ v: 1, analitica: false, fecha: Date.now() }) };
     // Los colores de siempre, aunque la prueba se pase en temporada.
-    if (!navidad) for (const t of TEMAS) guardado[t.claveApagado] = periodoTema(t, new Date()) ?? '';
+    if (!tema) for (const t of TEMAS) guardado[t.claveApagado] = periodoTema(t, new Date()) ?? '';
     await ctx.addInitScript((g) => { for (const [k, v] of Object.entries(g)) localStorage.setItem(k, v); }, guardado);
+    if (sabotaje) {
+        await ctx.route(/\/script\.js(\?|$)/, async (ruta) => {
+            const original = await ruta.fetch();
+            const texto = await original.text();
+            if (texto.split(sabotaje[0]).length !== 2) fallos.push('no se encuentra lo que hay que sabotear');
+            await ruta.fulfill({ response: original, body: texto.replace(...sabotaje) });
+        });
+    }
     const page = await ctx.newPage();
     // WebKit da por error las conexiones que corta al recargar.
     page.on('pageerror', (e) => { if (!/due to access control checks/.test(e.message)) fallos.push(`pageerror: ${e.message}`); });
@@ -94,6 +121,10 @@ const abrir = async ({ ancho = 1280, alto = 800, oscuro = false, movil = false, 
     // El login encadena dos navegaciones: la primera puede quedar abortada.
     await page.waitForURL(/biblioteca/, { timeout: 25000, waitUntil: 'commit' }).catch(() => {});
     await page.waitForSelector('.book', { timeout: Number(process.env.TIEMPO) || 25000 });
+    if (tema) {
+        await page.goto(`${APP}/biblioteca.html?fecha-tema=${tema}`);
+        await page.waitForSelector('.book');
+    }
     return { ctx, page };
 };
 /** Los mandos de la pantalla. En móvil toca con el dedo de verdad. */
@@ -125,6 +156,7 @@ const caso = async (nombre, titulo, libros, opciones, prueba) => {
         await prueba(abierto.page, mandos(abierto.page, opciones.movil), ctx);
     } catch (e) { comprobar(false, `${titulo}: ${e.message.split('\n').slice(0, 4).join(' ')}`); }
     await ctx?.close();
+    if (['rapido', 'rechazo', 'reintento'].includes(nombre)) await reglas();
     await borrar();
 };
 const SAGA = [['s1', 'La resistencia', 'Laura Gallego'], ['s2', 'Tríada', 'Laura Gallego'], ['s3', 'Panteón', 'Laura Gallego']];
@@ -209,6 +241,124 @@ await caso('cerrar', 'Al cerrar se acaba el deshacer', DOCE, {}, async (page, p)
     await p.abrir();
     comprobar(await p.ultimo() === null && !(await p.m.locator('#anios-barra').isVisible()), 'ni deshacer ni selección al volver');
     await quedan(['e1', 'b1'], [String(ANIO), null], 'lo guardado sigue y lo elegido no se ha guardado');
+});
+
+await caso('rapido', 'Otro grupo antes de que acabe de guardar', DOCE, {}, async (page, p, ctx) => {
+    const [A, B] = [String(ANIO - 1), String(ANIO - 3)];
+    // Sin esperar nada entre uno y otro, más rápido que cualquier mano.
+    const seguidos = () => page.evaluate(([a, b]) => {
+        const grupo = (autor) => [...document.querySelectorAll('.anios-grupo')].find((g) => g.textContent.includes(autor)).querySelector('.anios-grupo-btn').click();
+        const anio = (x) => [...document.querySelectorAll('.anios-anio')].find((y) => y.textContent === x).click();
+        grupo('Laura Gallego'); anio(a); grupo('Brandon Sanderson'); anio(b);
+    }, [A, B]);
+    const TODOS = ['s1', 's2', 's3', 'b1', 'b2'];
+    const bien = [A, A, A, B, B];
+    await p.abrir();
+    await seguidos();
+    await quedan(TODOS, bien, 'cada grupo se queda con su año');
+    comprobar(await p.ultimo() === `Último cambio: 2 libros en ${B}`, 'y el último es el segundo');
+    await p.boton('Deshacer');
+    await quedan(TODOS, [A, A, A, null, null], 'deshacer quita solo el segundo');
+    await p.vuelven(['b1', 'b2']);
+    await pedir(`/books/${MARCA}-e1?updateMask.fieldPaths=fechaFin`, { method: 'PATCH', body: JSON.stringify({ fields: aCampos({ fechaFin: '2001' }) }) });
+    for (const id of ['s1', 's2', 's3']) await pedir(`/books/${MARCA}-${id}?updateMask.fieldPaths=fechaFin`, { method: 'PATCH', body: JSON.stringify({ fields: {} }) });
+    await p.vuelven(['s1', 's2', 's3']);
+    await p.boton('Quitar selección');
+
+    // Con el primero parado a medio guardar, y deshaciendo el segundo.
+    await ctx.setOffline(true);
+    await seguidos();
+    await p.salen(TODOS);
+    await p.boton('Deshacer');
+    await ctx.setOffline(false);
+    await quedan(TODOS, [A, A, A, null, null], 'con los dos a medias, al volver la red cada uno queda bien');
+    await p.vuelven(['b1', 'b2']);
+    for (const id of ['s1', 's2', 's3']) await pedir(`/books/${MARCA}-${id}?updateMask.fieldPaths=fechaFin`, { method: 'PATCH', body: JSON.stringify({ fields: {} }) });
+    await p.vuelven(['s1', 's2', 's3']);
+    await p.boton('Quitar selección');
+
+    // El primero se rechaza y el segundo no.
+    await reglas(`request.resource.data.get('fechaFin', '') != '${A}'`);
+    await seguidos();
+    await page.getByText('3 libros no se han podido guardar').waitFor();
+    await quedan(TODOS, [null, null, null, B, B], 'si falla el primero, el segundo no se entera');
+    await p.vuelven(['s1', 's2', 's3']);
+    comprobar(await p.ultimo() === `Último cambio: 2 libros en ${B}` && !(await p.m.locator('#anios-elegir').isVisible()),
+        'los rechazados vuelven a la lista sin elegir');
+});
+
+await caso('rechazo', 'Si el servidor no lo acepta', DOCE, {}, async (page, p) => {
+    await p.abrir();
+    await reglas('false');
+    await p.grupo('Laura Gallego');
+    await p.boton(ANIO);
+    await page.getByText('3 libros no se han podido guardar').waitFor();
+    await p.vuelven(['s1', 's2', 's3']);
+    comprobar(await p.ultimo() === null, 'avisa, vuelven a la lista y no hay nada que deshacer');
+    await reglas();
+    await p.grupo('Laura Gallego');
+    await p.boton(ANIO - 2);
+    await p.salen(['s1', 's2', 's3']);
+    await page.waitForTimeout(1500);
+    await quedan(['s1', 's2', 's3'], Array(3).fill(String(ANIO - 2)), 'y luego se quedan con el año nuevo');
+});
+
+await caso('reintento', 'Un reintento viejo no pisa el año nuevo', DOCE, {}, async (page, p) => {
+    const [viejo, nuevo] = [String(ANIO), String(ANIO - 2)];
+    // El año viejo se rechaza solo mientras el libro no tenga fecha: en cuanto
+    // entra el nuevo, un reintento tardío del viejo sí entraría.
+    await reglas(`request.resource.data.get('fechaFin', '') != '${viejo}' || resource.data.get('fechaFin', '') != ''`);
+    await p.abrir();
+    const reelegidos = await page.evaluate(([a, b]) => new Promise((listo) => {
+        const saga = () => [...document.querySelectorAll('#anios-lista input')].filter((c) => /-s[123]$/.test(c.value));
+        const poner = (anio) => {
+            saga().forEach((c) => { if (!c.checked) c.click(); });
+            [...document.querySelectorAll('.anios-anio')].find((x) => x.textContent === anio).click();
+        };
+        let fuera = false;
+        const vigia = new MutationObserver(() => {
+            if (!saga().length) { fuera = true; return; }
+            if (!fuera) return;
+            // Han vuelto por el rechazo: otro año al instante, antes de que se
+            // acaben los reintentos.
+            vigia.disconnect();
+            const n = saga().length;
+            poner(b);
+            listo(n);
+        });
+        vigia.observe(document.getElementById('anios-lista'), { childList: true });
+        poner(a);
+    }), [viejo, nuevo]);
+    comprobar(reelegidos === 3, 'al rechazarse vuelven a la lista y se les pone otro año');
+    await page.waitForTimeout(1500);
+    await quedan(['s1', 's2', 's3'], [nuevo, nuevo, nuevo], 'se queda el que se ve en pantalla');
+    comprobar(await p.ultimo() === `Último cambio: 3 libros en ${nuevo}`, 'que es lo que dice el texto');
+});
+
+// Los dos primeros envíos de un año fallan tras medio segundo, o cuando se quite
+// window.retenido; el tercero entra. Da tiempo a que pase algo entre intentos.
+const AVERIA = ["batch.update(doc(db, 'books', id), { fechaFin: anio ?? deleteField() }));",
+    `$& if (lote[0].anio && (window.intentos = (window.intentos || 0) + 1) <= 2) {
+        return new Promise((_, no) => { const v = setInterval(() => {
+            if (!window.retenido) { clearInterval(v); no(new Error('averia')); } }, 500); }); }`];
+await caso('averia', 'Lo que pasa entre reintentos manda', DOCE, { sabotaje: AVERIA }, async (page, p) => {
+    await p.abrir();
+    await p.grupo('Laura Gallego');
+    await p.boton(ANIO);
+    await p.boton('Deshacer');
+    await page.waitForTimeout(2200);
+    comprobar(await page.evaluate(() => window.intentos) === 1, 'si se deshace, no se vuelve a intentar');
+    await quedan(['s1', 's2', 's3'], [null, null, null], 'y siguen sin fecha');
+
+    await page.evaluate(() => { window.intentos = 0; window.retenido = true; document.getElementById('anios-quitar').click(); });
+    await p.grupo('Laura Gallego');
+    await p.boton(ANIO);
+    await pedir(`/books/${MARCA}-s1?updateMask.fieldPaths=fechaFin`, { method: 'PATCH', body: JSON.stringify({ fields: aCampos({ fechaFin: '2015-05' }) }) });
+    // Solo se puede respetar lo que ya ha llegado a este dispositivo.
+    await page.waitForFunction((id) => document.querySelector(`.book[data-id="${id}"] .book-fecha`)?.textContent === 'Leído: may 2015', `${MARCA}-s1`);
+    await page.evaluate(() => { window.retenido = false; });
+    await page.waitForTimeout(2200);
+    await quedan(['s1', 's2', 's3'], ['2015-05', String(ANIO), String(ANIO)], 'la fecha puesta en otro dispositivo no se pisa, y los demás entran');
 });
 
 await caso('buscar', 'Buscar sin perder lo elegido', [...DOCE, ...Array.from({ length: 10 }, (_, i) => [`x${i}`, `Extra ${i}`, 'Varias'])], MOVIL, async (page, p) => {
@@ -354,8 +504,13 @@ if (CAPTURAS && (!process.env.SOLO || process.env.SOLO === 'fotos')) {
     mkdirSync(CAPTURAS, { recursive: true });
     await crear([...DOCE, ...Array.from({ length: 12 }, (_, i) => [`f${i}`, `Con fecha ${i}`, 'Autora', { fechaFin: String(ANIO - (i % 3)) }]),
         ...Array.from({ length: 8 }, (_, i) => [`y${i}`, i ? `Otro libro ${i}` : 'Un título larguísimo que no cabe de ninguna manera en una sola línea', 'Zoe Autora'])]);
-    for (const v of [{ n: 'escritorio-claro' }, { n: 'escritorio-oscuro', oscuro: true }, { n: 'movil-claro', ...MOVIL },
-        { n: 'movil-oscuro', ...MOVIL, oscuro: true }, { n: 'movil-claro-navidad', ...MOVIL, navidad: true }]) {
+    await crear([['k1', 'Leyéndolo', 'Autora', { section: 'leyendo-ahora' }]]);
+    const NAVIDAD = '2026-12-20';
+    const HALLOWEEN = '2026-10-25';
+    for (const v of [{ n: 'escritorio-claro' }, { n: 'escritorio-oscuro', oscuro: true },
+        { n: 'movil-claro', ...MOVIL }, { n: 'movil-oscuro', ...MOVIL, oscuro: true },
+        { n: 'movil-halloween-claro', ...MOVIL, tema: HALLOWEEN }, { n: 'movil-halloween-oscuro', ...MOVIL, tema: HALLOWEEN, oscuro: true },
+        { n: 'movil-navidad-claro', ...MOVIL, tema: NAVIDAD }, { n: 'movil-navidad-oscuro', ...MOVIL, tema: NAVIDAD, oscuro: true }]) {
         const { ctx, page } = await abrir(v);
         const p = mandos(page, v.movil);
         const foto = async (n) => { await page.waitForTimeout(500); await page.screenshot({ path: `${CAPTURAS}/${n}-${v.n}.png` }); };
@@ -376,6 +531,13 @@ if (CAPTURAS && (!process.env.SOLO || process.env.SOLO === 'fotos')) {
         await foto('6-otro-grupo');
         await p.boton('Deshacer');
         await quedan(['b1'], [null], `capturas ${v.n}`);
+        await p.boton('Cerrar');
+        // Junto a «Eliminar Libro»: no se pueden confundir.
+        await page.evaluate((id) => document.querySelector(`.book[data-id="${id}"]`).click(), `${MARCA}-k1`);
+        await page.selectOption('#move-book-select', 'libros-terminados');
+        await page.locator('#mover-fecha .fecha-fin-boton').first().click();
+        await page.locator('#delete-book-modal-btn').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+        await foto('7-ficha');
         await ctx.close();
     }
     await borrar();

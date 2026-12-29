@@ -87,23 +87,26 @@ export const TEXTO_LENTO = 'Está tardando más de lo normal. Se sigue guardando
  * @param {object[]} elementos
  * @param {object} opciones
  * @param {function(object[]): Promise} opciones.enviar Envía un lote.
- * @param {function(): boolean} [opciones.vigente] Si deja de serlo (se ha
- *   deshecho), no se reintenta: volvería a poner lo que se acaba de quitar.
+ * @param {function(object): boolean} [opciones.vigente] Si este cambio sigue
+ *   siendo el último pedido para ese elemento. Se mira antes de cada
+ *   reintento: mientras se rechazaba, el libro ha vuelto a la lista y se le ha
+ *   podido poner otro año, que un reintento tardío pisaría sin que se notara.
  * @param {function(): void} [opciones.alTardar] El servidor no contesta.
  * @param {number} [opciones.espera]
- * @return {Promise<{hechos: object[], fallidos: object[]}>}
+ * @return {Promise<{hechos: object[], fallidos: object[]}>} En `fallidos`,
+ *   solo los vigentes: los demás ya tienen otra orden.
  */
 export async function guardarEnLotes(elementos, { enviar, vigente = () => true, alTardar = () => {}, espera }) {
     const hechos = [];
     let faltan = elementos;
-    for (let intento = 0; intento < TAMANOS_LOTE.length && faltan.length && vigente(); intento++) {
+    for (let intento = 0; intento < TAMANOS_LOTE.length && faltan.length; intento++) {
         const tamano = tamanoLote(intento);
         const parcial = await enviarPorLotes(faltan, { tamano, enviar, espera });
         if (parcial.pendientes.length) alTardar();
         const r = await parcial.alTerminar;
         if (r.errores.length) console.error('Años de lectura: lotes sin guardar:', ...r.errores);
         hechos.push(...r.hechos);
-        faltan = r.fallidos;
+        faltan = r.fallidos.filter(vigente);
         // Varios lotes y ninguno entra: no es cosa de un libro suelto, y
         // probarlos uno a uno serían cientos de peticiones para nada.
         if (!r.hechos.length && r.fallidos.length > tamano) break;
