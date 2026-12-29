@@ -18,6 +18,8 @@ import { exportarCanvas, descargarBlob } from './share-export.js';
 import { generoDesdeCategoria, generoParaEstadisticas } from './generos.js';
 import { enviarPorLotes, tamanoLote, avisoFallidos, avisoPendientes, avisoCompleta } from './importacion-lotes.js';
 import { montarSelectorGenero } from './selector-genero.js';
+import { montarSelectorFecha } from './selector-fecha.js';
+import { fechaCorta, fechaEnTexto, fechasAlTerminar, limpiarAnteriores, propuestaAlTerminar } from './fecha-fin.js';
 import { planDeAislamiento } from './captura-aislada.js';
 import { TEMAS, periodoTema, temaActivo, temaDelPeriodo } from './tema-estacional.js';
 
@@ -704,7 +706,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     else if (rating > i) cls += ' half';
                     return `<button class="${cls}" data-value="${i + 1}" aria-label="Valorar con ${i + 1} estrellas">★</button>`;
                 }).join('');
-                return `<div class="book-extra-info"><div class="rating-stars" role="group">${stars}</div></div>`;
+                // fechaCorta solo devuelve texto suyo: '' si lo guardado no es una fecha.
+                const leido = fechaCorta(book.fechaFin);
+                return `<div class="book-extra-info"><div class="rating-stars" role="group">${stars}</div>` +
+                    `${leido ? `<span class="book-fecha">Leído: ${leido}</span>` : ''}</div>`;
             }
             return '';
         };
@@ -1679,6 +1684,64 @@ document.addEventListener('DOMContentLoaded', () => {
             if (unsubscribeComments) { unsubscribeComments(); unsubscribeComments = null; }
         });
 
+        // === FECHA DE FIN ===
+        // En la ficha se guarda al elegirla, como la valoración. Al mover un
+        // libro a Terminados se guarda con el resto, al pulsar Guardar.
+        const fechaFicha = montarSelectorFecha(document.getElementById('detail-fecha'),
+            (fecha) => guardarFechas({ fechaFin: fecha || deleteField() }));
+        const fechaAlMover = montarSelectorFecha(document.getElementById('mover-fecha'));
+        const fechaUltimaPagina = montarSelectorFecha(document.getElementById('finish-fecha'));
+
+        const pintarFechas = (book) => {
+            const anteriores = limpiarAnteriores(book.fechasAnteriores);
+            document.getElementById('detail-fecha-section').hidden = book.section !== 'libros-terminados' ||
+                (viewingFriendLibrary && !fechaEnTexto(book.fechaFin));
+            fechaFicha.poner(book.fechaFin);
+            fechaFicha.bloquear(viewingFriendLibrary);
+
+            const lista = document.getElementById('detail-fechas-anteriores');
+            lista.hidden = anteriores.length === 0;
+            lista.replaceChildren(...anteriores.map((fecha) => {
+                const li = document.createElement('li');
+                li.append(`También: ${fechaEnTexto(fecha)}`);
+                if (!viewingFriendLibrary) {
+                    const quitar = document.createElement('button');
+                    quitar.type = 'button';
+                    quitar.className = 'fecha-fin-boton';
+                    quitar.textContent = 'Quitar';
+                    quitar.setAttribute('aria-label', `Quitar la lectura de ${fechaEnTexto(fecha)}`);
+                    quitar.addEventListener('click', () => {
+                        const quedan = anteriores.filter((f) => f !== fecha);
+                        const cambios = { fechasAnteriores: quedan.length ? quedan : deleteField() };
+                        guardarFechas(cambios);
+                        pintarFechas({ ...book, fechaFin: fechaFicha.leer(), fechasAnteriores: quedan });
+                    });
+                    li.append(quitar);
+                }
+                return li;
+            }));
+        };
+
+        const guardarFechas = async (cambios) => {
+            const bookId = bookDetailModal.dataset.bookId;
+            // Copia de antes: si no se guarda, la ficha vuelve a enseñarla.
+            const antes = { ...booksData.find(b => b.id === bookId) };
+            try {
+                await updateDoc(doc(db, 'books', bookId), cambios);
+            } catch (error) {
+                console.error('Error al guardar la fecha:', error);
+                notify('No se pudo guardar la fecha. Vuelve a intentarlo.', 'error');
+                if (bookDetailModal.dataset.bookId === bookId) pintarFechas(antes);
+            }
+        };
+
+        /** Pregunta la fecha solo si el desplegable va a mover el libro a Terminados. */
+        const mostrarFechaAlMover = (book) => {
+            const aTerminados = moveBookSelect.value === 'libros-terminados' && book.section !== 'libros-terminados';
+            document.getElementById('mover-fecha').hidden = !aTerminados;
+            if (aTerminados) fechaAlMover.poner(propuestaAlTerminar(book));
+        };
+
         const openDetailModal = (bookId) => {
             const book = booksData.find(b => b.id === bookId);
             if (!book) return;
@@ -1720,6 +1783,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 detailRatingSection.style.display = 'none';
             }
 
+            pintarFechas(book);
+
             // Configurar barra de progreso (Igual que antes)
             if (book.section === 'leyendo-ahora') {
                 detailProgressSection.style.display = 'block';
@@ -1742,6 +1807,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (key === book.section) option.selected = true;
                 moveBookSelect.appendChild(option);
             });
+            mostrarFechaAlMover(book);
 
             // =================================================
             // === LÓGICA DE PERMISOS (VISITANTE VS DUEÑO) ===
@@ -2701,6 +2767,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // --- CRUD FIREBASE ---
 
+        // La fecha solo se pregunta si el libro entra ya terminado.
+        const seccionAlAnadir = addBookForm.querySelector('#section');
+        const cajaFechaAlAnadir = document.getElementById('add-fecha');
+        const fechaAlAnadir = montarSelectorFecha(cajaFechaAlAnadir);
+        seccionAlAnadir.addEventListener('change', () => {
+            cajaFechaAlAnadir.hidden = seccionAlAnadir.value !== 'libros-terminados';
+        });
+        addBookForm.addEventListener('reset', () => {
+            fechaAlAnadir.poner('');
+            cajaFechaAlAnadir.hidden = true;
+        });
+
         const handleAddBook = (e) => {
             e.preventDefault();
             const genero = leerGenero(generoAlAnadir);
@@ -2721,6 +2799,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ritmoNarrativo: addBookForm.querySelector('input[name="ritmo"]:checked')?.value || '',
                 estadosDeAnimo: [...addBookForm.querySelectorAll('input[name="moods"]:checked')].map(cb => cb.value)
             };
+            if (newBook.section === 'libros-terminados' && fechaAlAnadir.leer()) newBook.fechaFin = fechaAlAnadir.leer();
 
             // Evita duplicados con la misma identidad que usa el resto de la
             // app. La comparación anterior no quitaba tildes ni puntuación, así
@@ -3422,6 +3501,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             document.getElementById('finish-book-text').textContent =
                 `Has llegado a la última página de "${book.title}". ¿Lo colocamos en tu estantería de Libros Terminados?`;
+            fechaUltimaPagina.poner(propuestaAlTerminar(book));
             let settled = false;
             const done = (val) => {
                 if (settled) return;
@@ -3441,12 +3521,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const ok = await askFinishBook(book);
             if (!ok) return false;
             try {
-                await updateDoc(doc(db, 'books', book.id), {
+                const cambios = {
                     section: 'libros-terminados',
-                    currentPage: book.totalPages || 0
-                });
-                book.section = 'libros-terminados';
-                book.currentPage = book.totalPages || 0;
+                    currentPage: book.totalPages || 0,
+                    ...fechasAlTerminar(book, fechaUltimaPagina.leer())
+                };
+                await updateDoc(doc(db, 'books', book.id), cambios);
+                Object.assign(book, cambios);
                 renderBooks();
                 syncBuddyProgress(book);   // Leemos Juntos: marcar terminado
                 evaluarLogros();
@@ -3500,6 +3581,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                     if (!seguir) {
                         moveBookSelect.value = book.section;
+                        mostrarFechaAlMover(book);
                         return;
                     }
                     descartarSesionAlMover = true;
@@ -3528,6 +3610,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const paginaActual = book.currentPage || 0;
 
                 if (newSection === 'libros-terminados') {
+                    Object.assign(updatedData, fechasAlTerminar(book, fechaAlMover.leer()));
                     updatedData.currentPage = book.totalPages || 0;
                 } else if (newSection === 'leyendo-ahora' && book.section === 'libros-terminados') {
                     // Relectura: empieza de cero. Conservar la página aquí
@@ -5798,8 +5881,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });        
                 moveBookSelect.addEventListener('change', () => {
-            // Ya no se aplica al instante: solo actualiza el visual del select.
-            // El cambio real se aplica al pulsar "Guardar Cambios" en handleSaveDetails.
+            // No se aplica al instante: el cambio real se hace al pulsar
+            // "Guardar Cambios" (handleSaveDetails). Aquí solo se pregunta la fecha.
+            const book = booksData.find(b => b.id === bookDetailModal.dataset.bookId);
+            if (book) mostrarFechaAlMover(book);
         });
 
 
@@ -6167,7 +6252,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 b.title, b.author, b._estado,
                 b.totalPages, b.currentPage, b.rating, b.genre, b.notes, b.ritmoNarrativo,
                 Array.isArray(b.estadosDeAnimo) ? b.estadosDeAnimo.join('; ') : (b.estadosDeAnimo || ''),
-                b.cover, b.googleLink,
+                b.cover, b.googleLink, b.fechaFin, (b.fechasAnteriores || []).join('; '),
             ].map(csvCampo).join(','));
             // BOM inicial (U+FEFF): Excel abre el UTF-8 con acentos correctos
             const csv = '﻿' + [cols.join(','), ...filas].join('\r\n');
