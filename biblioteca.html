@@ -255,19 +255,16 @@
 
                 <div class="manual-inputs-container">
                     <label for="title">Título:</label>
-                    <input type="text" id="title" name="title" required>
+                    <input type="text" id="title" name="title" maxlength="300" required>
 
                     <label for="author">Autor:</label>
-                    <input type="text" id="author" name="author" required>
+                    <input type="text" id="author" name="author" maxlength="200" required>
 
                     <label for="cover">URL de la Portada:</label>
-                    <input type="url" id="cover" name="cover" placeholder="https://ejemplo.com/portada.jpg">
+                    <input type="url" id="cover" name="cover" maxlength="1000" placeholder="https://ejemplo.com/portada.jpg">
 
                     <label for="total-pages">Número total de páginas:</label>
                     <input type="number" id="total-pages" name="totalPages" min="1" placeholder="Ej: 350" required>
-
-                    <label for="book-genre-manual">Género:</label>
-                    <input list="genre-datalist" id="book-genre-manual" name="genreManual" autocomplete="off" placeholder="Buscar o escribir género...">
                 </div>
             </details>
 
@@ -281,6 +278,10 @@
                 <option value="lista-deseos">Lista de Deseos</option>
                 <option value="libros-abandonados">Libros Abandonados</option>
             </select>
+
+            <label for="book-genre">Género:</label>
+            <select id="book-genre"></select>
+            <input type="text" id="book-genre-otro" aria-label="Escribe el género" autocomplete="off" placeholder="Escribe el género" hidden>
 
             <div class="book-vibes-section">
                 <p class="vibes-section-title">Ritmo Narrativo</p>
@@ -307,7 +308,6 @@
             </div>
 
             <input type="hidden" id="googleLink" name="googleLink">
-            <input type="hidden" id="book-genre" name="genre">
             <div class="modal-actions">
                 <button type="submit" class="btn-primary">Añadir a mi Biblioteca</button>
                 <button type="button" id="cancel-add-book" class="btn-cancel">Cancelar</button>
@@ -331,7 +331,8 @@
                 <p id="detail-author" class="detail-author">Autor del Libro</p>
                 <div id="detail-genre-section" class="detail-genre-section">
                     <label for="detail-genre">Género</label>
-                    <input list="genre-datalist" id="detail-genre" autocomplete="off" placeholder="Sin género">
+                    <select id="detail-genre"></select>
+                    <input type="text" id="detail-genre-otro" aria-label="Escribe el género" autocomplete="off" placeholder="Escribe el género" hidden>
                 </div>
                 <a id="detail-google-link" href="#" target="_blank"
                     style="display:none; color: #4285f4; text-decoration: none; font-size: 0.9rem; margin-bottom: 1rem;">🔗
@@ -502,6 +503,10 @@
 
             <label for="edit-author">Autor:</label>
             <input type="text" id="edit-author" name="author" maxlength="200">
+
+            <label for="edit-genre">Género:</label>
+            <select id="edit-genre"></select>
+            <input type="text" id="edit-genre-otro" aria-label="Escribe el género" autocomplete="off" placeholder="Escribe el género" hidden>
 
             <label for="edit-cover">URL de la Portada:</label>
             <input type="url" id="edit-cover" name="cover" maxlength="1000" placeholder="https://ejemplo.com/portada.jpg">
@@ -810,62 +815,6 @@
     </footer>
 
     <input type="file" id="import-csv" accept=".csv" style="display:none;">
-
-    <datalist id="genre-datalist">
-        <option value="Acción y Aventura">
-        <option value="Arte">
-        <option value="Autoayuda">
-        <option value="Autobiografía">
-        <option value="Bienestar">
-        <option value="Biografía">
-        <option value="Ciencia">
-        <option value="Ciencia Ficción">
-        <option value="Clásicos">
-        <option value="Cómic y Manga">
-        <option value="Contemporáneo">
-        <option value="Crimen">
-        <option value="Cuento">
-        <option value="Deportes">
-        <option value="Desarrollo Personal">
-        <option value="Derecho">
-        <option value="Distopía">
-        <option value="Drama">
-        <option value="Economía">
-        <option value="Educación">
-        <option value="Ensayo">
-        <option value="Erótico">
-        <option value="Fantasía">
-        <option value="Filosofía">
-        <option value="Gastronomía">
-        <option value="Historia">
-        <option value="Histórico">
-        <option value="Horror y Terror">
-        <option value="Humor">
-        <option value="Infantil">
-        <option value="Juvenil">
-        <option value="Literatura Española">
-        <option value="Literatura Latinoamericana">
-        <option value="Medicina">
-        <option value="Misterio">
-        <option value="Mitología">
-        <option value="Música">
-        <option value="Naturaleza">
-        <option value="No Ficción">
-        <option value="Novela Gráfica">
-        <option value="Novela Negra">
-        <option value="Novela Romántica">
-        <option value="Poesía">
-        <option value="Policiaco">
-        <option value="Política">
-        <option value="Psicología">
-        <option value="Realismo Mágico">
-        <option value="Religión y Espiritualidad">
-        <option value="Salud">
-        <option value="Sociología">
-        <option value="Tecnología">
-        <option value="Thriller">
-        <option value="Viajes">
-    </datalist>
 </body>
 
 </html>

@@ -957,7 +957,10 @@ form input:focus, form select:focus { outline: none; border-color: var(--accent-
 .detail-author { font-size: 1.1rem; color: var(--accent-color); margin: 0 0 0.75rem; }
 .detail-genre-section { margin-bottom: 1.2rem; }
 .detail-genre-section label { display: block; font-size: 0.75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-color); margin-bottom: 4px; }
-.detail-genre-section input { width: 100%; padding: 0.45rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); font-size: 1rem; font-family: var(--font-body); }
+.detail-genre-section select, .detail-genre-section input { width: 100%; padding: 0.45rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); font-size: 1rem; font-family: var(--font-body); }
+.detail-genre-section select { min-height: 44px; cursor: pointer; }
+.detail-genre-section select:disabled { opacity: 0.7; cursor: default; }
+.detail-genre-section input { margin-top: 0.5rem; min-height: 44px; }
 .detail-progress-section, .detail-notes-section { margin-bottom: 1.5rem; }
 .detail-progress-section label, .detail-notes-section label { display: block; font-weight: bold; margin-bottom: 0.5rem; }
 #detail-notes { width: 100%; padding: 0.75rem; border-radius: 5px; border: 2px solid var(--border-color); background: var(--bg-color); color: var(--text-color); font-family: var(--font-body); font-size: 1rem; resize: vertical; }
