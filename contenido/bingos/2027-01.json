@@ -5,7 +5,7 @@
   "maxCasillasPorLibro": 2,
   "casillas": [
     { "id": "c01", "texto": "Una portada blanca" },
-    { "id": "c02", "texto": "Un clásico pendiente" },
+    { "id": "c02", "texto": "Un clásico que tenías pendiente" },
     { "id": "c03", "texto": "Una historia que pase en invierno" },
     { "id": "c04", "texto": "Un libro que te deje pensando" },
 
