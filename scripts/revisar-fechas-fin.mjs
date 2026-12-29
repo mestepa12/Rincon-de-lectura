@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+// Libros terminados: cuántos hay, de dónde vienen y cuántos tienen fecha.
+//
+//   node scripts/revisar-fechas-fin.mjs --emulador
+//   node scripts/revisar-fechas-fin.mjs --proyecto prod
+//   node scripts/revisar-fechas-fin.mjs --proyecto prod --tope 20000
+//
+// Por qué: los libros terminados antes de existir `fechaFin` no dicen cuándo
+// se leyeron. Esto mide qué ayuda para rellenarlos llegaría a más libros:
+// volver a pedir el CSV de Goodreads, las sesiones del cronómetro o ponerlas
+// en bloque a mano.
+//
+// SOLO LECTURA: ninguna escritura (ni set, update, delete, batch ni
+// runTransaction). Solo recuentos: ni títulos, ni nombres, ni correos, ni
+// uids. Los identificadores se descargan únicamente para agrupar y cruzar.
+//
+// Coste: 1 lectura por libro terminado y 1 por sesión de lectura, más unos
+// pocos count(). Antes de leer nada dice cuántas serán; si pasan de --tope
+// (10.000 por defecto) se para. Al día hay 50.000 gratis por proyecto.
+//
+// Mismas guardas que los demás scripts: hay que elegir destino, no habla con
+// un proyecto real si las variables de emulador están puestas, credenciales
+// de ADC y firebase-admin de functions/node_modules. Ejecutar desde la raíz.
+//
+// Permisos de la credencial: roles/datastore.viewer basta.
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { proyecto, PROD } from './lib/proyectos.mjs';
+import { color } from './lib/proc.mjs';
+
+const EMULADOR_FIRESTORE = '127.0.0.1:8080';
+const TOPE_POR_DEFECTO = 10000;
+
+const args = process.argv.slice(2);
+const valorDe = (opcion, porDefecto) => {
+  const i = args.indexOf(opcion);
+  return i === -1 ? porDefecto : args[i + 1];
+};
+const usarEmulador = args.includes('--emulador');
+const pideProyecto = args.includes('--proyecto');
+const alias = valorDe('--proyecto', null);
+const tope = Number(valorDe('--tope', TOPE_POR_DEFECTO));
+
+if (usarEmulador === pideProyecto || (pideProyecto && !['prod', 'dev'].includes(alias))) {
+  console.error(color.rojo(`
+✗ Indica UN destino:
+    --emulador            emulador local de Firestore (${EMULADOR_FIRESTORE})
+    --proyecto prod|dev   proyecto real, con Application Default Credentials
+`));
+  process.exit(1);
+}
+if (!Number.isSafeInteger(tope) || tope <= 0) {
+  console.error(color.rojo('\n✗ --tope tiene que ser un entero positivo (lecturas).\n'));
+  process.exit(1);
+}
+
+// Con la variable puesta, el Admin SDK hablaría con el emulador aunque se
+// pida el proyecto real, y sus recuentos parecerían los buenos.
+for (const v of ['FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST']) {
+  if (alias && process.env[v]) {
+    console.error(color.rojo(`
+✗ ${v}=${process.env[v]} está definida:
+  se consultaría un emulador y no ${alias}. Quítala o usa --emulador.
+`));
+    process.exit(1);
+  }
+}
+if (usarEmulador) process.env.FIRESTORE_EMULATOR_HOST = EMULADOR_FIRESTORE;
+
+const require = createRequire(resolve(process.cwd(), 'functions', 'package.json'));
+const { initializeApp, applicationDefault } = require('firebase-admin/app');
+const { getFirestore } = require('firebase-admin/firestore');
+
+// En el emulador los datos viven bajo el ID de producción (ver
+// scripts/dev-emuladores.mjs); es solo una etiqueta local.
+const projectId = usarEmulador ? PROD : proyecto(alias);
+const app = usarEmulador
+  ? initializeApp({ projectId })
+  : initializeApp({ credential: applicationDefault(), projectId });
+const db = getFirestore(app);
+
+console.log(color.negrita(
+  `\n▶ Fechas de fin de lectura · ${usarEmulador ? `EMULADOR ${EMULADOR_FIRESTORE}` : `PROYECTO ${projectId}`}` +
+  ` · ${new Date().toISOString()}\n`,
+));
+
+const AVISO_DESDE = 10; // terminados sin fecha a partir de los que se avisaría
+const cuenta = async (q) => (await q.count().get()).data().count;
+const pct = (n, d) => (d ? `${((100 * n) / d).toFixed(1)} %` : '—');
+const fila = (etiqueta, n, total) => console.log(
+  `  ${etiqueta.padEnd(52)} ${String(n).padStart(6)}${total === undefined ? '' : `  (${pct(n, total)} de ${total})`}`);
+const cuentas = (libros) => new Set(libros.map((l) => l.userId)).size;
+
+try {
+  const terminados = db.collection('books').where('section', '==', 'libros-terminados');
+  const sesiones = db.collectionGroup('sessions');
+  const [nLibros, nTerminados, nSesiones] = await Promise.all([db.collection('books'), terminados, sesiones].map(cuenta));
+  const aLeer = nTerminados + nSesiones;
+  const deCuentas = [nLibros, nTerminados, nSesiones].reduce((a, n) => a + Math.max(1, Math.ceil(n / 1000)), 0);
+  console.log(`  Lecturas: ~${deCuentas} de recuentos y ${aLeer} de libros y sesiones (tope ${tope}).\n`);
+
+  if (aLeer > tope) {
+    console.error(color.amarillo(`⚠ Pasa del tope: no se lee nada más. Si es aceptable, repite con --tope ${aLeer + 200}.\n`));
+    process.exitCode = 2;
+  } else {
+    const [snapLibros, snapSesiones] = await Promise.all([
+      terminados.select('userId', 'importedFrom', 'totalPages', 'fechaFin').get(),
+      sesiones.select('bookId', 'pageEnd').get(),
+    ]);
+    const libros = snapLibros.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+    // Última página alcanzada con el cronómetro, por cuenta y libro.
+    const ultima = new Map();
+    for (const d of snapSesiones.docs) {
+      const clave = `${d.ref.parent.parent?.id}/${d.get('bookId')}`;
+      ultima.set(clave, Math.max(ultima.get(clave) ?? 0, d.get('pageEnd') || 0));
+    }
+    const conCronometro = (l) => l.totalPages > 0 && (ultima.get(`${l.userId}/${l.id}`) ?? 0) >= l.totalPages;
+
+    console.log(color.negrita('Libros terminados'));
+    fila('Terminados', libros.length, nLibros);
+    fila('  cuentas con alguno', cuentas(libros));
+    fila('  con fecha de fin', libros.filter((l) => l.fechaFin).length, libros.length);
+
+    const sin = libros.filter((l) => !l.fechaFin);
+    const deGoodreads = sin.filter((l) => l.importedFrom === 'goodreads');
+    const conCopia = sin.filter((l) => l.importedFrom === 'csv-propio');
+    const cronometro = sin.filter(conCronometro);
+    console.log(color.negrita('\nSin fecha: de dónde se podría sacar'));
+    fila('Sin fecha', sin.length);
+    fila('  importados de Goodreads', deGoodreads.length, sin.length);
+    fila('    cuentas', cuentas(deGoodreads));
+    fila('  restaurados de una copia CSV', conCopia.length, sin.length);
+    fila('  añadidos a mano', sin.length - deGoodreads.length - conCopia.length, sin.length);
+    fila('  con el final en el cronómetro (de cualquier origen)', cronometro.length, sin.length);
+    fila('    cuentas', cuentas(cronometro));
+
+    const porCuenta = new Map();
+    for (const l of sin) porCuenta.set(l.userId, (porCuenta.get(l.userId) ?? 0) + 1);
+    const n = [...porCuenta.values()];
+    console.log(color.negrita('\nCuentas según cuántos tienen sin fecha'));
+    fila(`1 a ${AVISO_DESDE - 1}`, n.filter((x) => x < AVISO_DESDE).length, n.length);
+    fila(`${AVISO_DESDE} a 49`, n.filter((x) => x >= AVISO_DESDE && x < 50).length, n.length);
+    fila('50 a 199', n.filter((x) => x >= 50 && x < 200).length, n.length);
+    fila('200 o más', n.filter((x) => x >= 200).length, n.length);
+    console.log('');
+  }
+} catch (error) {
+  console.error(color.rojo(`\n✗ ${error.message}\n`));
+  process.exitCode = 1;
+} finally {
+  await db.terminate();
+}
