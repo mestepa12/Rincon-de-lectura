@@ -17,6 +17,9 @@ const FORMATO = new RegExp(`^${FORMATO_FECHA_FIN}$`);
 /** Relecturas que se recuerdan como mucho; también es el tope de las reglas. */
 export const MAX_FECHAS_ANTERIORES = 20;
 
+/** El año más antiguo que se ofrece al elegir. */
+export const PRIMER_ANIO = 1940;
+
 export const MESES = [
     'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
     'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',

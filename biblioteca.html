@@ -177,6 +177,7 @@
             <button id="objetivos-btn" class="menu-item" type="button"><span class="mi-ico">🎯</span> Objetivos de lectura</button>
             <button id="bingo-btn" class="menu-item" type="button"><span class="mi-ico" aria-hidden="true">&#9638;</span> Bingo de lectura</button>
             <button id="recommend-btn" class="menu-item" type="button"><span class="mi-ico">🦕</span> Recomiéndame un libro</button>
+            <button id="anios-btn" class="menu-item" type="button" title="Poner el año a los libros terminados que no tienen fecha" hidden><span class="mi-ico" aria-hidden="true">📅</span> Años de lectura</button>
             <a href="quiz.html" class="menu-item" title="Test: ¿cuál es tu tropo literario dominante?"><span class="mi-ico">🎭</span> Test del tropo literario</a>
 
             <div class="menu-group-label">Datos</div>
@@ -206,6 +207,11 @@
         </section>
         <section id="libros-terminados" aria-labelledby="libros-terminados-title">
             <h2 id="libros-terminados-title">Libros Terminados</h2>
+            <div id="anios-linea" class="anios-linea" hidden>
+                <span id="anios-linea-texto"></span>
+                <button type="button" id="anios-linea-abrir" class="fecha-fin-boton">Poner el año</button>
+                <button type="button" id="anios-linea-quitar" class="anios-linea-quitar" aria-label="No volver a mostrar este aviso">✕</button>
+            </div>
             <div class="books-container" data-section="libros-terminados"></div>
         </section>
         <section id="lista-deseos" aria-labelledby="lista-deseos-title">
@@ -654,6 +660,37 @@
                 <button type="button" id="cancel-objetivos-btn" class="btn-cancel">Cancelar</button>
             </div>
         </form>
+    </dialog>
+
+    <!-- Años de lectura: poner el año a varios terminados de golpe. La lista
+         y los botones de año los crea pantalla-anios.js. -->
+    <dialog id="anios-modal" aria-labelledby="anios-titulo-modal" tabindex="-1">
+        <div class="anios-cabecera">
+            <div class="anios-cabecera-fila">
+                <h2 id="anios-titulo-modal">¿Cuándo los leíste?</h2>
+                <button type="button" id="anios-cerrar" class="fecha-fin-boton">Cerrar</button>
+            </div>
+            <p id="anios-quedan"></p>
+            <p id="anios-resumen" class="anios-resumen" hidden></p>
+            <input type="search" id="anios-buscar" class="anios-buscar" placeholder="Buscar título o autor" aria-label="Buscar título o autor" autocomplete="off" hidden>
+        </div>
+        <div id="anios-lista" class="anios-lista"></div>
+        <div id="anios-barra" class="anios-barra" hidden>
+            <div id="anios-ultimo" class="anios-barra-fila" hidden>
+                <span id="anios-ultimo-texto" role="status"></span>
+                <button type="button" id="anios-deshacer" class="fecha-fin-boton">Deshacer</button>
+            </div>
+            <div id="anios-elegir" hidden>
+                <div class="anios-barra-fila">
+                    <strong id="anios-elegidos" role="status"></strong>
+                    <button type="button" id="anios-quitar" class="fecha-fin-boton">Quitar selección</button>
+                </div>
+                <div id="anios-recientes" class="anios-recientes" role="group" aria-label="¿En qué año los leíste?">
+                    <button type="button" id="anios-otro" class="anios-anio" aria-expanded="false" aria-controls="anios-otros">Otro</button>
+                </div>
+                <div id="anios-otros" class="anios-otros" role="group" aria-label="Años anteriores" hidden></div>
+            </div>
+        </div>
     </dialog>
 
     <!-- Papelera: libros borrados, restaurables 30 dias. Lista vacia por

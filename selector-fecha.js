@@ -4,9 +4,7 @@
 // moverlo a Terminados, en el aviso de última página y al añadir un libro.
 // Las fechas en sí están en fecha-fin.js.
 import { fechaLocal } from './fecha-local.js';
-import { MESES, componerFecha, fraseLeido, partesDeFecha, topesDeFecha } from './fecha-fin.js';
-
-const PRIMER_ANIO = 1940;
+import { MESES, PRIMER_ANIO, componerFecha, fraseLeido, partesDeFecha, topesDeFecha } from './fecha-fin.js';
 
 /**
  * Prepara un selector de fecha dentro de un contenedor vacío.

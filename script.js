@@ -19,6 +19,7 @@ import { generoDesdeCategoria, generoParaEstadisticas } from './generos.js';
 import { enviarPorLotes, tamanoLote, avisoFallidos, avisoPendientes, avisoCompleta } from './importacion-lotes.js';
 import { montarSelectorGenero } from './selector-genero.js';
 import { montarSelectorFecha } from './selector-fecha.js';
+import { montarPantallaAnios } from './pantalla-anios.js';
 import { fechaCorta, fechaEnTexto, fechasAlTerminar, limpiarAnteriores, propuestaAlTerminar } from './fecha-fin.js';
 import { planDeAislamiento } from './captura-aislada.js';
 import { TEMAS, periodoTema, temaActivo, temaDelPeriodo } from './tema-estacional.js';
@@ -1047,7 +1048,20 @@ document.addEventListener('DOMContentLoaded', () => {
             return slot;
         };
 
+        // Poner el año en bloque a los terminados sin fecha (pantalla-anios.js)
+        const pantallaAnios = montarPantallaAnios({
+            libros: () => (viewingFriendLibrary ? null : booksData),
+            enviar: (lote) => {
+                const batch = writeBatch(db);
+                lote.forEach(({ id, anio }) => batch.update(doc(db, 'books', id), { fechaFin: anio ?? deleteField() }));
+                return batch.commit();
+            },
+            avisar: notify,
+            ponerPortada,
+        });
+
         const renderBooks = () => {
+            pantallaAnios.actualizar();
             const enEstanteria = document.body.classList.contains('vista-estanteria');
             // El modo decorar solo tiene sentido en la estantería propia
             if (modoDecorar && (!enEstanteria || viewingFriendLibrary)) {
@@ -2710,6 +2724,7 @@ document.addEventListener('DOMContentLoaded', () => {
             librosCargados = false;
             currentFriendName = friendName;
             bingoEnVistaDeAmiga(true);
+            pantallaAnios.actualizar();
 
             document.getElementById('site-title').textContent = `Biblioteca de @${friendName}`;
             document.getElementById('site-title').style.color = 'var(--accent-color-interactive)';
