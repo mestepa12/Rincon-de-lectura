@@ -708,8 +708,15 @@ document.addEventListener('DOMContentLoaded', () => {
             return '';
         };
 
-        // Placeholder SVG para portadas que fallan al cargar
-        const COVER_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 180"><rect width="120" height="180" fill="%23f4ede7" rx="4"/><text x="60" y="105" text-anchor="middle" font-size="48" font-family="sans-serif">&#x1F4D6;</text></svg>')}`;
+        // Placeholder SVG para portadas que fallan al cargar. El color va con #
+        // normal: encodeURIComponent ya lo escapa, y con %23 salía negro.
+        const COVER_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 180"><rect width="120" height="180" fill="#f4ede7" rx="4"/><text x="60" y="105" text-anchor="middle" font-size="48" font-family="sans-serif">&#x1F4D6;</text></svg>')}`;
+
+        /** Pone la portada; si no hay, o no carga, el dibujo de «sin portada». */
+        const ponerPortada = (img, cover) => {
+            img.onerror = () => { img.onerror = null; img.src = COVER_PLACEHOLDER; };
+            img.src = cover || COVER_PLACEHOLDER;
+        };
 
         const createBookElement = (book) => {
             const bookArticle = document.createElement('article');
@@ -721,8 +728,7 @@ document.addEventListener('DOMContentLoaded', () => {
             imgEl.className = 'book-cover';
             imgEl.loading  = 'lazy';
             imgEl.alt      = `Portada de ${book.title}`;
-            imgEl.src      = book.cover || COVER_PLACEHOLDER;
-            imgEl.onerror  = () => { imgEl.onerror = null; imgEl.src = COVER_PLACEHOLDER; };
+            ponerPortada(imgEl, book.cover);
 
             const infoDiv = document.createElement('div');
             infoDiv.className = 'book-info';
@@ -1677,7 +1683,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!book) return;
             
             bookDetailModal.dataset.bookId = book.id;
-            detailCover.src = book.cover || '';
+            ponerPortada(detailCover, book.cover);
             detailCover.alt = `Portada de ${book.title}`;
             detailTitle.textContent = book.title;
             detailAuthor.textContent = book.author;
@@ -1852,7 +1858,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 detailTitle.textContent = book.title;
                 detailAuthor.textContent = book.author;
                 if (cambiaGenero) generoFicha.poner(book.genre);
-                detailCover.src = book.cover || '';
+                ponerPortada(detailCover, book.cover);
                 detailCover.alt = `Portada de ${book.title}`;
                 if (book.section === 'leyendo-ahora') {
                     fijarCampoPagina(book.currentPage || 0);
@@ -5732,7 +5738,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             if (newCoverUrl !== null) {
                 try {
-                    detailCover.src = newCoverUrl || 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+                    ponerPortada(detailCover, newCoverUrl);
                     const bookRef = doc(db, 'books', bookId);
                     await updateDoc(bookRef, { cover: newCoverUrl });
                 } catch (error) {
