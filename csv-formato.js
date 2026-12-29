@@ -3,11 +3,13 @@
 // que importamos son formatos DISTINTOS, y conviene que eso quede fijado por
 // una prueba en vez de por la memoria de quien lo escribió.
 
+import { fechaDeGoodreads, limpiarAnteriores, partesDeFecha } from './fecha-fin.js';
+
 /** Cabeceras del CSV que exporta la app (en su orden). */
 export const COLUMNAS_EXPORTACION = [
     'Título', 'Autor', 'Estado', 'Páginas totales', 'Página actual',
     'Valoración', 'Género', 'Notas', 'Ritmo narrativo', 'Estados de ánimo',
-    'Portada', 'Enlace',
+    'Portada', 'Enlace', 'Fecha de fin', 'Fechas anteriores',
 ];
 
 /**
@@ -96,6 +98,10 @@ export function filaPropiaALibro(fila) {
 
     const destino = seccionDesdeEstado(fila['Estado']) || 'proximas-lecturas';
     const animos = texto('Estados de ánimo', 400);
+    // Las copias de antes de estas columnas no las traen, y Excel puede haber
+    // cambiado su formato: lo que no se entienda se deja sin fecha.
+    const fechaFin = texto('Fecha de fin', 10);
+    const anteriores = limpiarAnteriores(String(fila['Fechas anteriores'] ?? '').split(';').map((s) => s.trim()));
 
     return {
         destino,
@@ -115,6 +121,8 @@ export function filaPropiaALibro(fila) {
             cover: texto('Portada', 1000),
             googleLink: texto('Enlace', 500),
             importedFrom: 'csv-propio',
+            ...(partesDeFecha(fechaFin) ? { fechaFin } : {}),
+            ...(anteriores.length ? { fechasAnteriores: anteriores } : {}),
         },
     };
 }
@@ -176,6 +184,8 @@ export function filaGoodreadsALibro(fila) {
         ? Math.min(LIMITES_LIBRO.rating, Math.max(0, entero('My Rating')))
         : 0;
 
+    const fechaFin = section === 'libros-terminados' ? fechaDeGoodreads(fila['Date Read']) : '';
+
     // Goodreads los exporta como ="9781234567890". Con el ISBN se construye la
     // URL de la portada, así que uno larguísimo también se saldría del tope.
     const isbn = (texto('ISBN13') || texto('ISBN')).replace(/[^0-9X]/gi, '');
@@ -192,6 +202,7 @@ export function filaGoodreadsALibro(fila) {
             notes: recortar(limpiarResena(texto('My Review')), MAX_RESENA_GOODREADS),
             googleLink: '',
             importedFrom: 'goodreads',
+            ...(fechaFin ? { fechaFin } : {}),
         },
     };
 }

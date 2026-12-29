@@ -21,6 +21,7 @@ export const CAMPOS_LIBRO = [
     'userId', 'title', 'author', 'cover', 'section', 'totalPages',
     'currentPage', 'notes', 'rating', 'googleLink', 'genre',
     'ritmoNarrativo', 'estadosDeAnimo', 'importedFrom',
+    'fechaFin', 'fechasAnteriores',
 ];
 
 /**
