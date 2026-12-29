@@ -14,8 +14,8 @@
 // runTransaction). Solo recuentos: ni títulos, ni nombres, ni correos, ni
 // uids. Los identificadores se descargan únicamente para agrupar y cruzar.
 //
-// Coste: 1 lectura por libro terminado y 1 por sesión de lectura, más unos
-// pocos count(). Antes de leer nada dice cuántas serán; si pasan de --tope
+// Coste: 1 lectura por libro terminado, 1 por sesión de lectura y 1 por libro
+// importado de Goodreads (de cualquier sección), más unos pocos count(). Antes de leer nada dice cuántas serán; si pasan de --tope
 // (10.000 por defecto) se para. Al día hay 50.000 gratis por proyecto.
 //
 // Mismas guardas que los demás scripts: hay que elegir destino, no habla con
@@ -88,24 +88,28 @@ const AVISO_DESDE = 10; // terminados sin fecha a partir de los que se avisaría
 const cuenta = async (q) => (await q.count().get()).data().count;
 const pct = (n, d) => (d ? `${((100 * n) / d).toFixed(1)} %` : '—');
 const fila = (etiqueta, n, total) => console.log(
-  `  ${etiqueta.padEnd(52)} ${String(n).padStart(6)}${total === undefined ? '' : `  (${pct(n, total)} de ${total})`}`);
+  `  ${etiqueta.padEnd(60)} ${String(n).padStart(6)}${total === undefined ? '' : `  (${pct(n, total)} de ${total})`}`);
 const cuentas = (libros) => new Set(libros.map((l) => l.userId)).size;
 
 try {
   const terminados = db.collection('books').where('section', '==', 'libros-terminados');
   const sesiones = db.collectionGroup('sessions');
-  const [nLibros, nTerminados, nSesiones] = await Promise.all([db.collection('books'), terminados, sesiones].map(cuenta));
-  const aLeer = nTerminados + nSesiones;
-  const deCuentas = [nLibros, nTerminados, nSesiones].reduce((a, n) => a + Math.max(1, Math.ceil(n / 1000)), 0);
+  // De cualquier sección: una cuenta importó aunque no fuera nada terminado.
+  const importados = db.collection('books').where('importedFrom', '==', 'goodreads');
+  const totales = await Promise.all([db.collection('books'), terminados, sesiones, importados].map(cuenta));
+  const [nLibros, nTerminados, nSesiones, nImportados] = totales;
+  const aLeer = nTerminados + nSesiones + nImportados;
+  const deCuentas = totales.reduce((a, n) => a + Math.max(1, Math.ceil(n / 1000)), 0);
   console.log(`  Lecturas: ~${deCuentas} de recuentos y ${aLeer} de libros y sesiones (tope ${tope}).\n`);
 
   if (aLeer > tope) {
     console.error(color.amarillo(`⚠ Pasa del tope: no se lee nada más. Si es aceptable, repite con --tope ${aLeer + 200}.\n`));
     process.exitCode = 2;
   } else {
-    const [snapLibros, snapSesiones] = await Promise.all([
+    const [snapLibros, snapSesiones, snapImportados] = await Promise.all([
       terminados.select('userId', 'importedFrom', 'totalPages', 'fechaFin').get(),
       sesiones.select('bookId', 'pageEnd').get(),
+      importados.select('userId').get(),
     ]);
     const libros = snapLibros.docs.map((d) => ({ id: d.id, ...d.data() }));
 
@@ -138,11 +142,28 @@ try {
     const porCuenta = new Map();
     for (const l of sin) porCuenta.set(l.userId, (porCuenta.get(l.userId) ?? 0) + 1);
     const n = [...porCuenta.values()];
+    const importaron = new Set(snapImportados.docs.map((d) => d.get('userId')));
     console.log(color.negrita('\nCuentas según cuántos tienen sin fecha'));
     fila(`1 a ${AVISO_DESDE - 1}`, n.filter((x) => x < AVISO_DESDE).length, n.length);
     fila(`${AVISO_DESDE} a 49`, n.filter((x) => x >= AVISO_DESDE && x < 50).length, n.length);
     fila('50 a 199', n.filter((x) => x >= 50 && x < 200).length, n.length);
     fila('200 o más', n.filter((x) => x >= 200).length, n.length);
+
+    // ¿Bastaría con volver a pedir el CSV a quien más tiene por rellenar?
+    console.log(color.negrita('\n¿Son las que importaron de Goodreads?'));
+    fila('Cuentas con algo importado de Goodreads (cualquier sección)', importaron.size);
+    for (const [nombre, desde, hasta] of [['Con 50 o más sin fecha', 50, Infinity], ['Con 1 a 49 sin fecha', 1, 50]]) {
+      const grupo = [...porCuenta].filter(([, x]) => x >= desde && x < hasta).map(([id]) => id);
+      const suyos = (si) => sin.filter((l) => grupo.includes(l.userId) && importaron.has(l.userId) === si);
+      const [deImportadoras, deLasDemas] = [suyos(true), suyos(false)];
+      const susGoodreads = deImportadoras.filter((l) => l.importedFrom === 'goodreads').length;
+      fila(nombre, grupo.length);
+      fila('  importaron de Goodreads', grupo.filter((id) => importaron.has(id)).length, grupo.length);
+      fila('    sus libros sin fecha importados de Goodreads', susGoodreads, sin.length);
+      fila('    sus libros sin fecha de otro origen', deImportadoras.length - susGoodreads, sin.length);
+      fila('  no importaron', grupo.filter((id) => !importaron.has(id)).length, grupo.length);
+      fila('    sus libros sin fecha', deLasDemas.length, sin.length);
+    }
     console.log('');
   }
 } catch (error) {
