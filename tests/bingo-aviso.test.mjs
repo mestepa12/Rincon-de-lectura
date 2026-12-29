@@ -9,25 +9,25 @@ const require = createRequire(import.meta.url);
 const { mesSiguiente, textoAviso } = require('../functions/bingo-aviso.js');
 
 test('diciembre → enero del año siguiente, en los tres días del cron', () => {
-  // 10:00 de Madrid en invierno = 09:00 UTC.
+  // 12:00 de Madrid en invierno = 11:00 UTC.
   for (const dia of [20, 25, 28]) {
-    assert.equal(mesSiguiente(new Date(`2026-12-${dia}T09:00:00Z`)), '2027-01');
+    assert.equal(mesSiguiente(new Date(`2026-12-${dia}T11:00:00Z`)), '2027-01');
   }
 });
 
 test('un mes corriente, en invierno y en verano', () => {
-  assert.equal(mesSiguiente(new Date('2027-03-20T09:00:00Z')), '2027-04');
-  // 10:00 de Madrid en verano = 08:00 UTC.
-  assert.equal(mesSiguiente(new Date('2027-07-25T08:00:00Z')), '2027-08');
-  assert.equal(mesSiguiente(new Date('2027-09-28T08:00:00Z')), '2027-10');
+  assert.equal(mesSiguiente(new Date('2027-03-20T11:00:00Z')), '2027-04');
+  // 12:00 de Madrid en verano = 10:00 UTC.
+  assert.equal(mesSiguiente(new Date('2027-07-25T10:00:00Z')), '2027-08');
+  assert.equal(mesSiguiente(new Date('2027-09-28T10:00:00Z')), '2027-10');
 });
 
-test('los doce meses, a las 10:00 de Madrid del día 20', () => {
+test('los doce meses, a las 12:00 de Madrid del día 20', () => {
   for (let m = 1; m <= 12; m++) {
     const mm = String(m).padStart(2, '0');
     const esperado = m === 12 ? '2028-01' : `2027-${String(m + 1).padStart(2, '0')}`;
-    // 09:00 UTC es las 10:00 o las 11:00 en Madrid: el mismo día siempre.
-    assert.equal(mesSiguiente(new Date(`2027-${mm}-20T09:00:00Z`)), esperado, `mes ${mm}`);
+    // 11:00 UTC es las 12:00 o las 13:00 en Madrid: el mismo día siempre.
+    assert.equal(mesSiguiente(new Date(`2027-${mm}-20T11:00:00Z`)), esperado, `mes ${mm}`);
   }
 });
 

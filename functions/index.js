@@ -541,7 +541,7 @@ exports.resetExpiredStreaks = onSchedule(
 );
 
 /**
- * Cron los días 20, 25 y 28 a las 10:00 de Madrid. Si el cartón del bingo
+ * Cron los días 20, 25 y 28 a las 12:00 de Madrid. Si el cartón del bingo
  * del mes siguiente no está en bingos/{AAAA-MM}, manda un push a la
  * administradora para que lo prepare y lo publique antes del día 1. Si ya
  * está (aunque aún no se vea: publicaDesde futuro), no hace nada: el Admin
@@ -557,7 +557,7 @@ exports.resetExpiredStreaks = onSchedule(
  */
 exports.avisarBingoPendiente = onSchedule(
     {
-      schedule: "0 10 20,25,28 * *",
+      schedule: "0 12 20,25,28 * *",
       timeZone: MADRID_TZ,
       region: "europe-west1",
     },
