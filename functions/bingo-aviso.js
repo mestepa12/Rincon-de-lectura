@@ -2,7 +2,7 @@
 // probarla sin emuladores (tests/bingo-aviso.test.mjs).
 //
 // avisarBingoPendiente (functions/index.js) corre los días 20, 25 y 28 a
-// las 10:00 de Madrid y mira si existe bingos/{mes siguiente}. El "mes
+// las 12:00 de Madrid y mira si existe bingos/{mes siguiente}. El "mes
 // siguiente" se cuenta con el calendario de Madrid, no con el de UTC: el
 // cartón se abre el día 1 a las 00:00 de España (bingo-carton.js).
 
