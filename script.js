@@ -15,6 +15,8 @@ import { app, auth, db } from './firebase-init.js';
 // Carga diferida de Chart.js y html2canvas (solo al abrir stats / exportar)
 import { loadChart, loadHtml2canvas } from './lazy-libs.js';
 import { exportarCanvas, descargarBlob } from './share-export.js';
+import { generoDesdeCategoria, generoParaEstadisticas } from './generos.js';
+import { montarSelectorGenero } from './selector-genero.js';
 import { planDeAislamiento } from './captura-aislada.js';
 import { TEMAS, periodoTema, temaActivo, temaDelPeriodo } from './tema-estacional.js';
 
@@ -451,6 +453,22 @@ document.addEventListener('DOMContentLoaded', () => {
         const editBookForm = document.getElementById('edit-book-form');
         const editBookBtn = document.getElementById('edit-book-btn');
         const cancelEditBookBtn = document.getElementById('cancel-edit-book');
+
+        // El mismo desplegable de género al añadir, en la ficha y en el lápiz
+        const selectorGenero = (id) => montarSelectorGenero(
+            document.getElementById(id), document.getElementById(`${id}-otro`));
+        const generoAlAnadir = selectorGenero('book-genre');
+        const generoFicha = selectorGenero('detail-genre');
+        const generoLapiz = selectorGenero('edit-genre');
+        /** Género elegido, o null (y lo avisa) si eligió «Otro…» sin escribirlo. */
+        const leerGenero = (selector) => {
+            const genero = selector.leer();
+            if (genero === null) {
+                notify('Escribe el género o elige uno de la lista.', 'warning');
+                selector.enfocar();
+            }
+            return genero;
+        };
         
         
         // ===============================================
@@ -623,9 +641,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     document.getElementById('cover').value = libro.cover;
                     document.getElementById('total-pages').value = libro.totalPages;
                     document.getElementById('googleLink').value = libro.link;
-                    document.getElementById('book-genre').value = libro.genre || '';
-                    const genreVisible = document.getElementById('book-genre-manual');
-                    if (genreVisible && libro.genre && libro.genre !== 'Sin género') genreVisible.value = libro.genre;
+                    generoAlAnadir.poner(generoDesdeCategoria(libro.genre));
                     
                     // Limpiar búsqueda
                     bookSearchResultsDiv.innerHTML = '';
@@ -1665,8 +1681,8 @@ document.addEventListener('DOMContentLoaded', () => {
             detailCover.alt = `Portada de ${book.title}`;
             detailTitle.textContent = book.title;
             detailAuthor.textContent = book.author;
-            const detailGenreInput = document.getElementById('detail-genre');
-            if (detailGenreInput) detailGenreInput.value = (book.genre && book.genre !== 'Sin género') ? book.genre : '';
+            generoFicha.poner(book.genre);
+            generoFicha.bloquear(viewingFriendLibrary);
             document.querySelectorAll('#detail-ritmo-options input[name="detail-ritmo"]').forEach(r => {
                 r.checked = r.value === (book.ritmoNarrativo || '');
             });
@@ -1792,6 +1808,7 @@ document.addEventListener('DOMContentLoaded', () => {
             editBookModal.dataset.bookId = book.id;
             document.getElementById('edit-title').value = book.title || '';
             document.getElementById('edit-author').value = book.author || '';
+            generoLapiz.poner(book.genre);
             document.getElementById('edit-cover').value = book.cover || '';
             document.getElementById('edit-total-pages').value = book.totalPages || '';
             editBookModal.showModal();
@@ -1813,8 +1830,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isNaN(totalPages) || totalPages < 0) totalPages = 0;
 
             if (!title) return; // el required del form ya lo impide, doble seguro
+            const genero = leerGenero(generoLapiz);
+            if (genero === null) return;
 
             const updatedData = { title, author, cover, totalPages };
+            const cambiaGenero = generoLapiz.cambiado();
+            if (cambiaGenero) updatedData.genre = genero;
             // Si el total baja, el progreso no puede superar el nuevo total
             if (totalPages > 0 && (book.currentPage || 0) > totalPages) {
                 updatedData.currentPage = totalPages;
@@ -1830,6 +1851,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 renderBooks();
                 detailTitle.textContent = book.title;
                 detailAuthor.textContent = book.author;
+                if (cambiaGenero) generoFicha.poner(book.genre);
                 detailCover.src = book.cover || '';
                 detailCover.alt = `Portada de ${book.title}`;
                 if (book.section === 'leyendo-ahora') {
@@ -2674,6 +2696,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const handleAddBook = (e) => {
             e.preventDefault();
+            const genero = leerGenero(generoAlAnadir);
+            if (genero === null) return;
             const formData = new FormData(addBookForm);
             const newBook = {
                 userId: user.uid,
@@ -2686,7 +2710,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 notes: '',
                 rating: 0,
                 googleLink: formData.get('googleLink') || '',
-                genre: (document.getElementById('book-genre-manual')?.value.trim()) || document.getElementById('book-genre')?.value || 'Sin género',
+                genre: genero,
                 ritmoNarrativo: addBookForm.querySelector('input[name="ritmo"]:checked')?.value || '',
                 estadosDeAnimo: [...addBookForm.querySelectorAll('input[name="moods"]:checked')].map(cb => cb.value)
             };
@@ -2710,7 +2734,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     searchBar.dispatchEvent(new Event('input'));
                 }
                 addBookModal.close();
-            }).catch(error => console.error("Error al añadir libro:", error));
+            }).catch(error => {
+                console.error("Error al añadir libro:", error);
+                // El formulario sigue abierto y relleno: se puede reintentar.
+                notify('No se pudo añadir el libro. Revisa los datos y tu conexión, y vuelve a intentarlo.', 'error');
+            });
         };
         
         // === LOGROS: Toast y renderizado ===
@@ -2964,7 +2992,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const sel = document.getElementById('stats-genre-filter');
             if (!sel) return;
             const current = sel.value;
-            const genres = [...new Set(booksData.map(b => b.genre).filter(g => g && g !== 'Sin género'))].sort();
+            const genres = [...new Set(booksData.map(b => generoParaEstadisticas(b.genre)).filter(Boolean))].sort();
             sel.innerHTML = '<option value="">Todos los géneros</option>';
             genres.forEach(g => {
                 const opt = document.createElement('option');
@@ -2984,7 +3012,7 @@ document.addEventListener('DOMContentLoaded', () => {
             pieChartInst = barChartInst = genreChartInst = ratingChartInst = authorsChartInst = ritmoChartInst = moodChartInst = null;
 
             const genreFilter = document.getElementById('stats-genre-filter')?.value || '';
-            const data = genreFilter ? booksData.filter(b => b.genre === genreFilter) : booksData;
+            const data = genreFilter ? booksData.filter(b => generoParaEstadisticas(b.genre) === genreFilter) : booksData;
             const isDark = document.body.classList.contains('dark-mode');
             const tc = isDark ? '#E2E8F0' : '#4E443A';
             const gc = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
@@ -3005,7 +3033,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // — Géneros —
             const genreCounts = {};
-            data.forEach(b => { const g = (b.genre && b.genre !== 'Sin género') ? b.genre : null; if (g) genreCounts[g] = (genreCounts[g]||0) + 1; });
+            data.forEach(b => { const g = generoParaEstadisticas(b.genre); if (g) genreCounts[g] = (genreCounts[g]||0) + 1; });
             const sortedGenres = Object.entries(genreCounts).sort((a,b) => b[1]-a[1]).slice(0, 10);
 
             // — Valoraciones —
@@ -3427,11 +3455,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const book = booksData.find(b => b.id === bookId);
             if (!book) return;
 
-            const genreVal = document.getElementById('detail-genre')?.value?.trim();
+            const genero = leerGenero(generoFicha);
+            if (genero === null) return;
+            // La portada no va aquí: se guarda al cambiarla. Mandar
+            // detailCover.src escribía la dirección de esta página en los
+            // libros sin portada (img.src vacío devuelve la URL del documento).
             const updatedData = {
                 notes: detailNotes.value,
-                cover: detailCover.src,
-                genre: genreVal || book.genre || 'Sin género',
+                ...(generoFicha.cambiado() ? { genre: genero } : {}),
                 ritmoNarrativo: bookDetailModal.querySelector('input[name="detail-ritmo"]:checked')?.value || '',
                 estadosDeAnimo: [...bookDetailModal.querySelectorAll('input[name="detail-moods"]:checked')].map(cb => cb.value)
             };
@@ -3555,6 +3586,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
             try {
                 await updateDoc(doc(db, 'books', bookId), updatedData);
+            } catch (error) {
+                console.error('Error al guardar:', error);
+                // La ficha sigue abierta con lo que ha escrito.
+                notify('No se pudieron guardar los cambios. Revisa tu conexión y vuelve a intentarlo.', 'error');
+                return;
+            }
+
+            try {
                 // El libro ya está fuera de "Leyendo ahora": soltar la sesión
                 // antes de nada más, para que ningún fallo posterior la deje
                 // viva sin sitio donde cerrarse.
@@ -3586,19 +3625,23 @@ document.addEventListener('DOMContentLoaded', () => {
                     currentPage: updatedData.currentPage !== undefined ? updatedData.currentPage : (book.currentPage || 0)
                 });
 
-                await evaluarLogros();
+                // Todo guardado: la ficha se cierra ya. Esperar antes a los
+                // logros la dejaba abierta si tardaban, como si no guardara.
+                bookDetailModal.close();
 
                 // ¿Llegó a la última página? Ofrecer pasarlo a Terminados
                 const finalSection = updatedData.section || book.section;
                 const finalPage = updatedData.currentPage !== undefined ? updatedData.currentPage : (book.currentPage || 0);
                 if (finalSection === 'leyendo-ahora' && book.totalPages > 0 && finalPage >= book.totalPages) {
                     book.currentPage = finalPage;
-                    await promptFinishBook(book);
+                    // Si lo mueve, promptFinishBook ya evalúa los logros
+                    if (await promptFinishBook(book)) return;
                 }
-
-                bookDetailModal.close();
+                await evaluarLogros();
             } catch (error) {
-                console.error('Error al guardar:', error);
+                console.error('Error al actualizar el resumen de lectura:', error);
+                bookDetailModal.close();
+                notify('El libro se ha guardado, pero no se pudo actualizar tu resumen de lectura.', 'warning');
             }
         };
 
@@ -5986,7 +6029,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const shareStatsAsImage = async () => {
             mostrarToastShare();
             const genreFilter = document.getElementById('stats-genre-filter')?.value || '';
-            const data = genreFilter ? booksData.filter(b => b.genre === genreFilter) : booksData;
+            const data = genreFilter ? booksData.filter(b => generoParaEstadisticas(b.genre) === genreFilter) : booksData;
 
             const finished = data.filter(b => b.section === 'libros-terminados');
             const totalPags = data.reduce((s,b) => {
@@ -6002,7 +6045,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const favAuthor = Object.entries(authorCounts).sort((a,b)=>b[1]-a[1])[0]?.[0] || null;
 
             const genreCounts = {};
-            data.forEach(b => { const g = b.genre && b.genre !== 'Sin género' ? b.genre : null; if (g) genreCounts[g] = (genreCounts[g]||0)+1; });
+            data.forEach(b => { const g = generoParaEstadisticas(b.genre); if (g) genreCounts[g] = (genreCounts[g]||0)+1; });
             const favGenre = Object.entries(genreCounts).sort((a,b)=>b[1]-a[1])[0]?.[0] || null;
 
             const racha = lastUserData?.rachaActual || 0;
