@@ -1,0 +1,27 @@
+{
+  "mes": "2027-01",
+  "titulo": "Bingo de enero",
+  "tamano": 4,
+  "maxCasillasPorLibro": 2,
+  "casillas": [
+    { "id": "c01", "texto": "Una portada blanca" },
+    { "id": "c02", "texto": "Un clásico que tenías pendiente" },
+    { "id": "c03", "texto": "Una historia que pase en invierno" },
+    { "id": "c04", "texto": "Un libro que te deje pensando" },
+
+    { "id": "c05", "texto": "Un número en el título" },
+    { "id": "c06", "texto": "Un libro de ritmo pausado" },
+    { "id": "c07", "texto": "El primer libro que termines en enero" },
+    { "id": "c08", "texto": "Una relación que empieza de cero" },
+
+    { "id": "c09", "texto": "Un libro que no sea novela" },
+    { "id": "c10", "texto": "Un libro de entre 200 y 300 páginas" },
+    { "id": "c11", "texto": "Uno que llevaba meses esperándote" },
+    { "id": "c12", "texto": "La primera novela de su autor" },
+
+    { "id": "c13", "texto": "Un libro que elegiste por la portada" },
+    { "id": "c14", "texto": "Uno que te haga reír" },
+    { "id": "c15", "texto": "Fantasía" },
+    { "id": "c16", "texto": "Un libro escrito por una mujer" }
+  ]
+}
