@@ -424,9 +424,11 @@ body.tema-halloween #site-title::after {
 .fecha-fin-boton { flex-shrink: 0; min-height: 44px; padding: 0 0.25rem; border: none; background: none; color: var(--seleccion); font-family: var(--font-body); font-size: 0.95rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .fechas-anteriores { margin: 0; padding: 0; list-style: none; font-size: 0.9rem; color: var(--accessible-muted-color); }
 .fechas-anteriores li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
-#mover-fecha, #add-fecha { margin-top: 0.5rem; }
-#add-fecha { margin-bottom: 0.75rem; }
-#finish-fecha { margin-bottom: 1rem; }
+#mover-inicio, #mover-fecha { margin-top: 0.5rem; }
+.finish-fechas .fecha-fin-texto { font-size: 0.9rem; }
+.finish-fechas { margin-bottom: 1rem; }
+.fecha-fin-aviso { margin: 0.5rem 0; text-align: start; font-size: 0.9rem; font-weight: 700; color: var(--text-color); }
+.fecha-fin-aviso[hidden] { display: none; }
 
 /* ======== VISTA DE LISTA ======== */
 .list-view .books-container { display: flex; flex-direction: column; gap: 1rem; }

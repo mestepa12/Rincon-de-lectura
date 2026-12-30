@@ -52,7 +52,7 @@ service cloud.firestore {
       return ['userId', 'title', 'author', 'cover', 'section', 'totalPages',
               'currentPage', 'notes', 'rating', 'googleLink', 'genre',
               'ritmoNarrativo', 'estadosDeAnimo', 'importedFrom',
-              'fechaFin', 'fechasAnteriores'];
+              'fechaInicio', 'fechaFin', 'fechasAnteriores'];
     }
 
     // Un libro en la papelera es el libro tal cual, mas la marca de cuando
@@ -61,9 +61,10 @@ service cloud.firestore {
       return bookFields().concat(['deletedAt']);
     }
 
-    // Cuándo se terminó un libro, con la precisión que se recuerde: "2019",
+    // Cuándo se empezó o se terminó un libro, con la precisión que se recuerde: "2019",
     // "2019-03" o "2019-03-15". El mismo formato que fecha-fin.js. No mira
-    // si es futura ni si el mes tiene ese día: de eso se ocupa la app.
+    // si es futura, si el mes tiene ese día ni si el inicio va después del
+    // fin: de eso se ocupa la app.
     function esFechaFin(f) {
       return f is string
           && f.matches('^[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$');
@@ -88,6 +89,7 @@ service cloud.firestore {
           && (!a.hasAny(['ritmoNarrativo']) || !('ritmoNarrativo' in d) || (d.ritmoNarrativo is string && d.ritmoNarrativo.size() <= 30))
           && (!a.hasAny(['estadosDeAnimo']) || !('estadosDeAnimo' in d) || (d.estadosDeAnimo is list && d.estadosDeAnimo.size() <= 20))
           && (!a.hasAny(['importedFrom']) || !('importedFrom' in d) || (d.importedFrom is string && d.importedFrom.size() <= 30))
+          && (!a.hasAny(['fechaInicio']) || !('fechaInicio' in d) || esFechaFin(d.fechaInicio))
           && (!a.hasAny(['fechaFin'])    || !('fechaFin' in d)    || esFechaFin(d.fechaFin))
           && (!a.hasAny(['fechasAnteriores']) || !('fechasAnteriores' in d)
               || (d.fechasAnteriores is list && d.fechasAnteriores.size() <= 20

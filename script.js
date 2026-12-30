@@ -18,9 +18,9 @@ import { exportarCanvas, descargarBlob } from './share-export.js';
 import { generoDesdeCategoria, generoParaEstadisticas } from './generos.js';
 import { enviarPorLotes, tamanoLote, avisoFallidos, avisoPendientes, avisoCompleta } from './importacion-lotes.js';
 import { montarSelectorGenero } from './selector-genero.js';
-import { montarSelectorFecha } from './selector-fecha.js';
+import { montarFechas } from './selector-fecha.js';
 import { montarPantallaAnios } from './pantalla-anios.js';
-import { fechaCorta, fechaEnTexto, fechasAlTerminar, limpiarAnteriores, propuestaAlTerminar } from './fecha-fin.js';
+import { cambioDeInicio, fechaCorta, fechaEnTexto, fechasAlTerminar, limpiarAnteriores, propuestaAlEmpezar, propuestaAlTerminar } from './fecha-fin.js';
 import { planDeAislamiento } from './captura-aislada.js';
 import { TEMAS, periodoTema, temaActivo, temaDelPeriodo } from './tema-estacional.js';
 
@@ -1698,23 +1698,40 @@ document.addEventListener('DOMContentLoaded', () => {
             if (unsubscribeComments) { unsubscribeComments(); unsubscribeComments = null; }
         });
 
-        // === FECHA DE FIN ===
-        // En la ficha se guarda al elegirla, como la valoración. Al mover un
-        // libro a Terminados se guarda con el resto, al pulsar Guardar.
-        const fechaFicha = montarSelectorFecha(document.getElementById('detail-fecha'),
-            (fecha) => guardarFechas({ fechaFin: fecha || deleteField() }));
-        const fechaAlMover = montarSelectorFecha(document.getElementById('mover-fecha'));
-        const fechaUltimaPagina = montarSelectorFecha(document.getElementById('finish-fecha'));
+        // === FECHAS DE INICIO Y FIN ===
+        // En la ficha se guardan al elegirlas, como la valoración. Al mover un
+        // libro se guardan con el resto, al pulsar Guardar.
+        const fechasDe = (sitio) => [`${sitio}-inicio`, `${sitio}-fecha`].map((id) => document.getElementById(id));
+        /** Lo que se quita ('' o null) borra el campo: las reglas no admiten vacíos. */
+        const fechasAEscribir = (cambios) => Object.fromEntries(
+            Object.entries(cambios).map(([campo, fecha]) => [campo, fecha || deleteField()]));
+        const fechasFicha = montarFechas(...fechasDe('detail'), (cambios) => {
+            guardarFechas(fechasAEscribir(cambios));
+            // Si ya había elegido moverlo a Terminados, abajo sale el mismo inicio.
+            if ('fechaInicio' in cambios && moveBookSelect.value === 'libros-terminados') fechasAlMover.poner({ ...fechasAlMover.leer(), fechaInicio: cambios.fechaInicio });
+        });
+        const fechasAlMover = montarFechas(...fechasDe('mover'));
+        const fechasUltimaPagina = montarFechas(...fechasDe('finish'));
+
+        const avisarFechas = () => notify('La fecha de inicio es posterior a la de fin. Corrige una de las dos.', 'warning');
 
         const pintarFechas = (book) => {
-            const anteriores = limpiarAnteriores(book.fechasAnteriores);
-            document.getElementById('detail-fecha-section').hidden = book.section !== 'libros-terminados' ||
-                (viewingFriendLibrary && !fechaEnTexto(book.fechaFin));
-            fechaFicha.poner(book.fechaFin);
-            fechaFicha.bloquear(viewingFriendLibrary);
+            const terminado = book.section === 'libros-terminados';
+            // En la biblioteca de una amiga, solo las que tenga puestas.
+            const sale = (fecha) => !viewingFriendLibrary || fechaEnTexto(fecha) !== '';
+            const conInicio = (terminado || book.section === 'leyendo-ahora') && sale(book.fechaInicio);
+            const conFin = terminado && sale(book.fechaFin);
+            document.getElementById('detail-fecha-section').hidden = !conInicio && !conFin;
+            fechasFicha.mostrar(conInicio, conFin);
+            fechasFicha.poner(book);
+            fechasFicha.bloquear(viewingFriendLibrary);
+            pintarAnteriores(book);
+        };
 
+        const pintarAnteriores = (book) => {
+            const anteriores = limpiarAnteriores(book.fechasAnteriores);
             const lista = document.getElementById('detail-fechas-anteriores');
-            lista.hidden = anteriores.length === 0;
+            lista.hidden = anteriores.length === 0 || book.section !== 'libros-terminados';
             lista.replaceChildren(...anteriores.map((fecha) => {
                 const li = document.createElement('li');
                 li.append(`También: ${fechaEnTexto(fecha)}`);
@@ -1728,7 +1745,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         const quedan = anteriores.filter((f) => f !== fecha);
                         const cambios = { fechasAnteriores: quedan.length ? quedan : deleteField() };
                         guardarFechas(cambios);
-                        pintarFechas({ ...book, fechaFin: fechaFicha.leer(), fechasAnteriores: quedan });
+                        pintarAnteriores({ ...book, fechasAnteriores: quedan });
                     });
                     li.append(quitar);
                 }
@@ -1749,11 +1766,16 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         };
 
-        /** Pregunta la fecha solo si el desplegable va a mover el libro a Terminados. */
+        /** Pregunta las fechas si el desplegable va a mover el libro a Leyendo ahora o a Terminados. */
         const mostrarFechaAlMover = (book) => {
-            const aTerminados = moveBookSelect.value === 'libros-terminados' && book.section !== 'libros-terminados';
-            document.getElementById('mover-fecha').hidden = !aTerminados;
-            if (aTerminados) fechaAlMover.poner(propuestaAlTerminar(book));
+            const destino = moveBookSelect.value === book.section ? '' : moveBookSelect.value;
+            const aTerminados = destino === 'libros-terminados';
+            const aLeyendo = destino === 'leyendo-ahora';
+            fechasAlMover.mostrar(aLeyendo || aTerminados, aTerminados);
+            fechasAlMover.poner({
+                fechaInicio: aLeyendo ? propuestaAlEmpezar(book) : book.fechaInicio,
+                fechaFin: propuestaAlTerminar(book),
+            });
         };
 
         const openDetailModal = (bookId) => {
@@ -2782,22 +2804,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // --- CRUD FIREBASE ---
 
-        // La fecha solo se pregunta si el libro entra ya terminado.
+        // El inicio se pregunta si entra empezado y el fin si entra terminado. No
+        // se propone hoy: se puede estar añadiendo un libro que va por la mitad.
         const seccionAlAnadir = addBookForm.querySelector('#section');
-        const cajaFechaAlAnadir = document.getElementById('add-fecha');
-        const fechaAlAnadir = montarSelectorFecha(cajaFechaAlAnadir);
-        seccionAlAnadir.addEventListener('change', () => {
-            cajaFechaAlAnadir.hidden = seccionAlAnadir.value !== 'libros-terminados';
-        });
+        const fechasAlAnadir = montarFechas(...fechasDe('add'));
+        const mostrarFechasAlAnadir = () => {
+            const terminado = seccionAlAnadir.value === 'libros-terminados';
+            fechasAlAnadir.mostrar(terminado || seccionAlAnadir.value === 'leyendo-ahora', terminado);
+        };
+        seccionAlAnadir.addEventListener('change', mostrarFechasAlAnadir);
         addBookForm.addEventListener('reset', () => {
-            fechaAlAnadir.poner('');
-            cajaFechaAlAnadir.hidden = true;
+            fechasAlAnadir.poner({});
+            // El evento llega antes de que los campos vuelvan a su valor.
+            setTimeout(mostrarFechasAlAnadir);
         });
+        mostrarFechasAlAnadir();
 
         const handleAddBook = (e) => {
             e.preventDefault();
             const genero = leerGenero(generoAlAnadir);
             if (genero === null) return;
+            if (!fechasAlAnadir.validas()) { avisarFechas(); return; }
             const formData = new FormData(addBookForm);
             const newBook = {
                 userId: user.uid,
@@ -2814,7 +2841,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 ritmoNarrativo: addBookForm.querySelector('input[name="ritmo"]:checked')?.value || '',
                 estadosDeAnimo: [...addBookForm.querySelectorAll('input[name="moods"]:checked')].map(cb => cb.value)
             };
-            if (newBook.section === 'libros-terminados' && fechaAlAnadir.leer()) newBook.fechaFin = fechaAlAnadir.leer();
+            const { fechaInicio, fechaFin } = fechasAlAnadir.leer();
+            const terminado = newBook.section === 'libros-terminados';
+            if (fechaInicio && (terminado || newBook.section === 'leyendo-ahora')) newBook.fechaInicio = fechaInicio;
+            if (fechaFin && terminado) newBook.fechaFin = fechaFin;
 
             // Evita duplicados con la misma identidad que usa el resto de la
             // app. La comparación anterior no quitaba tildes ni puntuación, así
@@ -3516,7 +3546,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             document.getElementById('finish-book-text').textContent =
                 `Has llegado a la última página de "${book.title}". ¿Lo colocamos en tu estantería de Libros Terminados?`;
-            fechaUltimaPagina.poner(propuestaAlTerminar(book));
+            fechasUltimaPagina.poner({ fechaInicio: book.fechaInicio, fechaFin: propuestaAlTerminar(book) });
             let settled = false;
             const done = (val) => {
                 if (settled) return;
@@ -3524,7 +3554,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 resolve(val);
                 if (modal.open) modal.close();
             };
-            document.getElementById('finish-confirm-btn').onclick = () => done(true);
+            document.getElementById('finish-confirm-btn').onclick = () => {
+                if (fechasUltimaPagina.validas()) done(true);
+                else avisarFechas();
+            };
             document.getElementById('finish-cancel-btn').onclick = () => done(false);
             modal.addEventListener('close', () => done(false), { once: true });
             modal.showModal();
@@ -3536,13 +3569,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const ok = await askFinishBook(book);
             if (!ok) return false;
             try {
-                const cambios = {
-                    section: 'libros-terminados',
-                    currentPage: book.totalPages || 0,
-                    ...fechasAlTerminar(book, fechaUltimaPagina.leer())
-                };
-                await updateDoc(doc(db, 'books', book.id), cambios);
-                Object.assign(book, cambios);
+                const { fechaInicio, fechaFin } = fechasUltimaPagina.leer();
+                const estado = { section: 'libros-terminados', currentPage: book.totalPages || 0 };
+                const fechas = { ...cambioDeInicio(book, fechaInicio), ...fechasAlTerminar(book, fechaFin) };
+                await updateDoc(doc(db, 'books', book.id), { ...estado, ...fechasAEscribir(fechas) });
+                Object.assign(book, estado, fechas);
                 renderBooks();
                 syncBuddyProgress(book);   // Leemos Juntos: marcar terminado
                 evaluarLogros();
@@ -3576,6 +3607,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const newSection = moveBookSelect.value;
             let descartarSesionAlMover = false;
             if (newSection !== book.section) {
+                if (!fechasAlMover.validas()) { avisarFechas(); return; }
                 updatedData.section = newSection;
 
                 // Sacar el libro de "Leyendo ahora" con el cronómetro en
@@ -3616,16 +3648,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 //                    barra de páginas abandonadas de las
                 //                    estadísticas (que hasta ahora salía a 0)
                 //   Próximas / Deseos → se pierde: son secciones de "aún no
-                //                    empezado", y ahí sí se avisa antes
+                //                    empezado", y ahí sí se avisa antes. También la
+                //                    fecha de inicio
                 //
                 // La valoración NO se borra nunca. Está oculta fuera de
                 // Terminados y los dos sitios que la agregan filtran por
                 // sección, así que conservarla es invisible y evita que
                 // releer un libro te cueste la nota que le pusiste.
                 const paginaActual = book.currentPage || 0;
+                const { fechaInicio, fechaFin } = fechasAlMover.leer();
+                if (newSection === 'libros-terminados' || newSection === 'leyendo-ahora') {
+                    Object.assign(updatedData, fechasAEscribir(cambioDeInicio(book, fechaInicio)));
+                }
 
                 if (newSection === 'libros-terminados') {
-                    Object.assign(updatedData, fechasAlTerminar(book, fechaAlMover.leer()));
+                    Object.assign(updatedData, fechasAlTerminar(book, fechaFin));
                     updatedData.currentPage = book.totalPages || 0;
                 } else if (newSection === 'leyendo-ahora' && book.section === 'libros-terminados') {
                     // Relectura: empieza de cero. Conservar la página aquí
@@ -3636,8 +3673,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     // solo repetía totalPages. La valoración se conserva.
                     updatedData.currentPage = 0;
                 } else if (SECCIONES_SIN_PROGRESO.has(newSection)) {
-                    if (paginaActual > 0) {
+                    // La de hoy se puso sola al empezarlo: por esa no se pregunta.
+                    const inicio = book.fechaInicio === fechaLocal() ? '' : fechaEnTexto(book.fechaInicio);
+                    if (paginaActual > 0 || inicio) {
                         const detalle = [`Progreso actual: página ${paginaActual} de ${book.totalPages || '?'}`];
+                        if (inicio) detalle.push(`También se borrará cuándo lo empezaste: ${inicio}.`);
                         if (book.rating > 0) detalle.push(`Tu valoración de ${book.rating} estrellas se conserva.`);
                         const ok = await confirmDialog({
                             title: `¿Mover a ${SECTIONS[newSection]}?`,
@@ -3655,6 +3695,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                     }
                     updatedData.currentPage = 0;
+                    if ('fechaInicio' in book) updatedData.fechaInicio = deleteField();
                 }
                 // Leyendo ahora y Abandonados: currentPage no se toca.
             } else if (book.section === 'leyendo-ahora') {
@@ -4681,7 +4722,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     actionBtn.disabled = true;
                     try {
                         if (c.source === 'own') {
-                            await updateDoc(doc(db, 'books', b.id), { section: 'leyendo-ahora', currentPage: 0 });
+                            await updateDoc(doc(db, 'books', b.id), { section: 'leyendo-ahora', currentPage: 0, fechaInicio: fechaLocal() });
                             actionBtn.textContent = '✓ ¡A leer!';
                         } else {
                             // Misma identidad que el resto de la app.
@@ -6267,7 +6308,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 b.title, b.author, b._estado,
                 b.totalPages, b.currentPage, b.rating, b.genre, b.notes, b.ritmoNarrativo,
                 Array.isArray(b.estadosDeAnimo) ? b.estadosDeAnimo.join('; ') : (b.estadosDeAnimo || ''),
-                b.cover, b.googleLink, b.fechaFin, (b.fechasAnteriores || []).join('; '),
+                b.cover, b.googleLink, b.fechaInicio, b.fechaFin, (b.fechasAnteriores || []).join('; '),
             ].map(csvCampo).join(','));
             // BOM inicial (U+FEFF): Excel abre el UTF-8 con acentos correctos
             const csv = '﻿' + [cols.join(','), ...filas].join('\r\n');

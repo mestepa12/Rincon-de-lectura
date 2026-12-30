@@ -1,16 +1,17 @@
-// Cuándo se terminó un libro: la fecha se pone sola al acabarlo, se cambia en
-// la ficha y se ve en la biblioteca.
+// Cuándo se empezó y se terminó un libro: las fechas se ponen solas, se cambian
+// en la ficha y la de fin se ve en la biblioteca.
 //
 // Con los emuladores y el dev server en marcha:
 //   npm run dev:emu          (en otra terminal)
 //   npm run emu:semilla      (la primera vez)
 //   node tests/e2e/fecha-fin.mjs [carpeta-de-capturas]
 //
-// SOLO=ficha|mover|ultima|anadir|importar|copia|fallo|amiga|fotos para un caso suelto.
+// SOLO=ficha|mover|ultima|anadir|importar|copia|fallo|amiga|inicio|empezar|terminar|orden|pendiente|recomendar|fotos
+// para un caso suelto.
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fechaLocal } from '../../fecha-local.js';
-import { fechaCorta, fraseLeido } from '../../fecha-fin.js';
+import { fechaCorta, fraseEmpezado, fraseLeido } from '../../fecha-fin.js';
 const require = createRequire(new URL('../../package.json', import.meta.url));
 const motor = require('@playwright/test')[process.env.NAVEGADOR || 'chromium'];
 
@@ -63,13 +64,23 @@ const queda = async (id, esperado, texto) => {
     }
     comprobar(hay === JSON.stringify(esperado), `${texto} (${hay})`);
 };
+/** Espera a que Firestore tenga ese inicio, y devuelve si lo tiene. */
+const quedaInicio = async (id, esperado, texto) => {
+    let hay;
+    for (let i = 0; i < 40; i++) {
+        hay = (await pedir(`/books/${id}`)).fields?.fechaInicio?.stringValue;
+        if (hay === esperado) break;
+        await new Promise((r) => setTimeout(r, 150));
+    }
+    comprobar(hay === esperado, `${texto} (${hay})`);
+};
 const deMarca = async () => (await pedir(':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: {
     from: [{ collectionId: 'books' }],
     where: { fieldFilter: { field: { fieldPath: 'author' }, op: 'EQUAL', value: { stringValue: MARCA } } } } }) }))
     .filter((x) => x.document).map((x) => x.document);
 
 const browser = await motor.launch();
-const abrir = async ({ ancho = 1280, alto = 800, oscuro = false, movil = false, sabotaje = null } = {}) => {
+const abrir = async ({ ancho = 1280, alto = 800, oscuro = false, movil = false, sabotaje = null, tema = null } = {}) => {
     const ctx = await browser.newContext({ viewport: { width: ancho, height: alto }, isMobile: movil, hasTouch: movil,
         deviceScaleFactor: movil ? 2 : 1, colorScheme: oscuro ? 'dark' : 'light', serviceWorkers: 'block' });
     ctx.setDefaultTimeout(Number(process.env.TIEMPO) || 15000);
@@ -94,6 +105,10 @@ const abrir = async ({ ancho = 1280, alto = 800, oscuro = false, movil = false, 
     // El login encadena dos navegaciones: la primera puede quedar abortada.
     await page.waitForURL(/biblioteca/, { timeout: 25000, waitUntil: 'commit' }).catch(() => {});
     await page.waitForSelector('.book', { timeout: 25000 });
+    if (tema) {
+        await page.goto(`${APP}/biblioteca.html?fecha-tema=${tema}`);
+        await page.waitForSelector('.book');
+    }
     return { ctx, page };
 };
 const abrirFicha = async (page, id) => {
@@ -102,7 +117,7 @@ const abrirFicha = async (page, id) => {
     await page.waitForSelector('#book-detail-modal[open]');
 };
 const cerrarFicha = (page) => page.evaluate(() => document.getElementById('book-detail-modal').close());
-/** Los mandos de uno de los cuatro selectores de fecha. */
+/** Los mandos de un selector de fecha. */
 const selector = (page, caja) => {
     const c = page.locator(caja);
     const boton = c.locator('.fecha-fin-fila button');
@@ -254,6 +269,34 @@ await caso('anadir', 'Al añadir un libro', async (page) => {
     comprobar(await anadir('Sin año', 'libros-terminados') === '¿Cuándo lo leíste?', 'el siguiente no hereda la fecha');
     comprobar(await anadir('Deseo', 'lista-deseos') === null, 'en otra sección no se pregunta');
     await anadir('Arrepentida', 'libros-terminados', 2012, 'lista-deseos');
+    // El inicio: en los que entran empezados o terminados.
+    const i = selector(page, '#add-inicio');
+    const conInicio = async (titulo, seccion, cambio) => {
+        await page.evaluate(() => { document.getElementById('add-book-modal').showModal(); document.getElementById('manual-data-details').open = true; });
+        const deEntrada = await page.locator('#section').inputValue() === 'leyendo-ahora' && await i.texto() === '¿Cuándo lo empezaste?' && await i.visible();
+        await page.fill('#title', titulo);
+        await page.fill('#author', MARCA);
+        await page.fill('#total-pages', '100');
+        await page.selectOption('#section', seccion);
+        await i.elegir('Año', 2014);
+        if (cambio) await page.selectOption('#section', cambio);
+        return deEntrada;
+    };
+    const enviar = async () => { await page.click('#add-book-form button[type=submit]'); await page.waitForSelector('#add-book-modal', { state: 'hidden' }); };
+    await conInicio('Empezado', 'leyendo-ahora');
+    await enviar();
+    comprobar(await conInicio('Los dos', 'libros-terminados'), 'el siguiente vuelve a preguntar el inicio, vacío');
+    await f.elegir('Año', 2013);
+    await page.click('#add-book-form button[type=submit]');
+    await page.getByText('Corrige una de las dos').first().waitFor();
+    comprobar(await page.locator('#add-book-modal').isVisible(), 'si no cuadran, no lo añade');
+    await f.elegir('Año', 2016);
+    await enviar();
+    await conInicio('Al final no', 'leyendo-ahora', 'lista-deseos');
+    comprobar(!(await i.visible()), 'en Deseos no se pregunta el inicio');
+    await enviar();
+    const inicios = Object.fromEntries((await deMarca()).map((d) => [d.fields.title.stringValue, d.fields.fechaInicio?.stringValue ?? null]));
+    comprobar(inicios.Empezado === '2014' && inicios['Los dos'] === '2014' && inicios['Al final no'] === null && inicios['Con año'] === null, `y se guarda donde toca (${JSON.stringify(inicios)})`);
     const hay = Object.fromEntries((await deMarca()).map((d) => [d.fields.title.stringValue, d.fields.fechaFin?.stringValue ?? null]));
     comprobar(hay['Con año'] === '2012' && hay['Sin año'] === null && hay.Deseo === null && hay.Arrepentida === null, `y se guarda solo en los terminados (${JSON.stringify(hay)})`);
 });
@@ -272,11 +315,11 @@ await caso('importar', 'Al importar de Goodreads', async (page) => {
 });
 
 await caso('copia', 'Papelera y copia en CSV', async (page) => {
-    const id = await crearLibro('copia', { fechaFin: '2022-08', fechasAnteriores: ['2010', '2015-03-02'] });
+    const id = await crearLibro('copia', { fechaInicio: '2022-07-15', fechaFin: '2022-08', fechasAnteriores: ['2010', '2015-03-02'] });
     await page.waitForSelector(`.book[data-id="${id}"]`, { state: 'attached' });
     const [descarga] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => document.getElementById('export-csv-btn').click())]);
     const csv = readFileSync(await descarga.path(), 'utf8');
-    comprobar(csv.split('\r\n')[0].endsWith('Fecha de fin,Fechas anteriores') && csv.includes('2022-08,2010; 2015-03-02'), 'la copia lleva las fechas');
+    comprobar(csv.split('\r\n')[0].endsWith('Fecha de inicio,Fecha de fin,Fechas anteriores') && csv.includes('2022-07-15,2022-08,2010; 2015-03-02'), 'la copia lleva las fechas');
     await abrirFicha(page, id);
     await page.click('#delete-book-modal-btn');
     // Pide teclear el título (o una palabra genérica): se copia de lo que diga.
@@ -287,6 +330,7 @@ await caso('copia', 'Papelera y copia en CSV', async (page) => {
     let borrado;
     for (let i = 0; i < 40 && !borrado; i++) { borrado = (await pedir(`/papelera/${id}`)).fields; await page.waitForTimeout(150); }
     comprobar(JSON.stringify(leerFechas(borrado).slice(1)) === '["2022-08",["2010","2015-03-02"]]', 'la papelera también');
+    comprobar(borrado?.fechaInicio?.stringValue === '2022-07-15', 'con el inicio');
     await pedir(`/papelera/${id}`, { method: 'DELETE' });
     await page.waitForTimeout(800);
     // Solo su fila: el CSV lleva la biblioteca entera.
@@ -295,6 +339,7 @@ await caso('copia', 'Papelera y copia en CSV', async (page) => {
     await page.getByText('Restaurados 1 libro').waitFor();
     const vuelto = (await deMarca()).find((d) => d.fields.title.stringValue === 'Libro copia');
     comprobar(JSON.stringify(leerFechas(vuelto?.fields)) === '["libros-terminados","2022-08",["2010","2015-03-02"]]', 'y al restaurar la copia vuelven');
+    comprobar(vuelto?.fields.fechaInicio?.stringValue === '2022-07-15', 'el inicio también');
 });
 
 await caso('fallo', 'Si no se puede guardar', async (page) => {
@@ -315,49 +360,222 @@ await caso('amiga', 'En la biblioteca de una amiga', async (page) => {
         await pedir(ruta, { method: 'PATCH', body: JSON.stringify({ fields: { ...aCampos({ friendUid: a, friendUsername: nombre }), since: { timestampValue: new Date().toISOString() } } }) });
         puestas.push(ruta);
     }
-    const [con, sin] = await Promise.all([crearLibro('con', { fechaFin: '2023-04-10', fechasAnteriores: ['2011'] }, bea), crearLibro('sin', {}, bea)]);
-    await page.waitForFunction(() => document.querySelector('.btn-view'));
-    await page.evaluate(() => document.querySelector('.btn-view').click());
+    const [con, sin, suyo] = await Promise.all([crearLibro('con', { fechaInicio: '2023-04-01', fechaFin: '2023-04-10', fechasAnteriores: ['2011'] }, bea), crearLibro('sin', {}, bea),
+        crearLibro('suyo', { section: 'leyendo-ahora', currentPage: 9 }, bea)]);
+    // Buscar y pulsar de una vez: la lista de amigas se repinta al cargar.
+    await page.waitForFunction(() => { const b = document.querySelector('.btn-view'); b?.click(); return Boolean(b); });
     await abrirFicha(page, con);
     const f = selector(page, '#detail-fecha');
     comprobar(await f.texto() === 'Leído el 10 de abril de 2023', 've cuándo lo leyó');
+    comprobar(await selector(page, '#detail-inicio').texto() === 'Empezado el 1 de abril de 2023', 'y cuándo lo empezó');
     comprobar(await page.locator('#detail-fecha-section button').filter({ visible: true }).count() === 0, 'sin poder cambiarlo');
     comprobar(/También: 2011/.test(await page.locator('#detail-fechas-anteriores').innerText()), 'y las relecturas');
     await cerrarFicha(page);
     await abrirFicha(page, sin);
     comprobar(!(await page.locator('#detail-fecha-section').isVisible()), 'si no hay fecha, no se le pregunta');
+    await cerrarFicha(page);
+    await abrirFicha(page, suyo);
+    comprobar(!(await page.locator('#detail-fecha-section').isVisible()), 'ni cuándo empezó el que está leyendo');
     for (const ruta of puestas) await pedir(ruta, { method: 'DELETE' });
+});
+
+await caso('inicio', 'El inicio, en la ficha', async (page) => {
+    const [leyendo, terminado, pendiente] = await Promise.all([
+        crearLibro('i1', { section: 'leyendo-ahora', currentPage: 20, fechaFin: '2020' }),
+        crearLibro('i2'), crearLibro('i3', { section: 'proximas-lecturas', currentPage: 0 })]);
+    const i = selector(page, '#detail-inicio');
+    await abrirFicha(page, leyendo);
+    comprobar(await i.texto() === '¿Cuándo lo empezaste?' && !(await selector(page, '#detail-fecha').visible()), 'leyéndolo, solo se pregunta el inicio');
+    await i.elegir('Año', HOY.slice(0, 4));
+    await quedaInicio(leyendo, HOY.slice(0, 4), 'se guarda al elegirlo, aunque lo leyera antes en 2020');
+    comprobar(!(await page.locator('#detail-fecha-section .fecha-fin-aviso').isVisible()), 'sin avisar de nada');
+    await i.atajo('Hoy');
+    await quedaInicio(leyendo, HOY, '«Hoy»');
+    comprobar(await i.texto() === fraseEmpezado(HOY), 'la ficha lo dice');
+    await i.atajo('Quitar fecha');
+    await quedaInicio(leyendo, undefined, 'quitarlo borra el campo');
+    await queda(leyendo, ['leyendo-ahora', '2020', undefined], 'y no toca lo demás');
+    await cerrarFicha(page);
+    await abrirFicha(page, terminado);
+    await i.elegir('Año', 2015);
+    await quedaInicio(terminado, '2015', 'en un terminado también');
+    await verTarjeta(page, terminado, null, 'y no sale en la tarjeta');
+    await cerrarFicha(page);
+    await abrirFicha(page, pendiente);
+    comprobar(!(await page.locator('#detail-fecha-section').isVisible()), 'sin empezar no se pregunta');
+});
+
+await caso('empezar', 'Al pasarlo a Leyendo ahora', async (page) => {
+    const [nuevo, dejado, releido, vuelto, quitado] = await Promise.all([
+        crearLibro('e1', { section: 'proximas-lecturas', currentPage: 0 }),
+        crearLibro('e2', { section: 'libros-abandonados', currentPage: 40, fechaInicio: '2024-03' }),
+        crearLibro('e3', { fechaInicio: '2020-01', fechaFin: '2020-02' }),
+        crearLibro('e4', { fechaInicio: '2021-05-06', fechaFin: HOY }),
+        crearLibro('e5', { fechaInicio: '2020-01', fechaFin: '2020-02' })]);
+    const i = selector(page, '#mover-inicio');
+    await mover(page, nuevo, 'leyendo-ahora');
+    comprobar(await i.texto() === fraseEmpezado(HOY) && !(await selector(page, '#mover-fecha').visible()), 'propone hoy, y el fin no se pregunta');
+    await guardarFicha(page);
+    await quedaInicio(nuevo, HOY, 'y lo guarda');
+    await mover(page, dejado, 'leyendo-ahora');
+    comprobar(await i.texto() === 'Empezado en marzo de 2024', 'uno abandonado conserva el suyo');
+    await guardarFicha(page);
+    await queda(dejado, ['leyendo-ahora', undefined, undefined], 'al retomarlo');
+    await quedaInicio(dejado, '2024-03', 'y no cambia');
+    await mover(page, releido, 'leyendo-ahora');
+    await guardarFicha(page);
+    await quedaInicio(releido, HOY, 'al releer, el inicio es el nuevo');
+    await queda(releido, ['leyendo-ahora', '2020-02', undefined], 'y el fin de antes sigue');
+    await mover(page, vuelto, 'leyendo-ahora');
+    await guardarFicha(page);
+    await queda(vuelto, ['leyendo-ahora', HOY, undefined], 'devolver uno recién terminado');
+    await quedaInicio(vuelto, '2021-05-06', 'conserva su inicio');
+    await mover(page, quitado, 'leyendo-ahora');
+    await i.atajo('Quitar fecha');
+    await guardarFicha(page);
+    await quedaInicio(quitado, undefined, 'si se quita al releer, no se queda el viejo');
+});
+
+await caso('terminar', 'Al terminarlo', async (page) => {
+    const [a, b, c] = await Promise.all([1, 2, 3].map((n) =>
+        crearLibro(`t${n}`, { section: 'leyendo-ahora', currentPage: 190, ...(n < 3 ? { fechaInicio: '2024-03' } : {}) })));
+    await mover(page, a, 'libros-terminados');
+    comprobar(await selector(page, '#mover-inicio').texto() === 'Empezado en marzo de 2024', 'al moverlo salen las dos');
+    // Cambiar el de arriba con el destino ya elegido: el de abajo no puede devolver el viejo.
+    await selector(page, '#detail-inicio').elegir('Año', 2023);
+    await quedaInicio(a, '2023', 'el de la ficha se guarda');
+    await guardarFicha(page);
+    await queda(a, ['libros-terminados', HOY, undefined], 'pasa a Terminados');
+    await quedaInicio(a, '2023', 'con el inicio que se acaba de poner');
+    const acabar = async (id) => {
+        await abrirFicha(page, id);
+        await page.fill('#current-page', '200');
+        await guardarFicha(page);
+        await page.waitForSelector('#finish-book-modal[open]');
+    };
+    const [i, f] = ['#finish-inicio', '#finish-fecha'].map((x) => selector(page, x));
+    await acabar(b);
+    comprobar(await i.texto() === 'Empezado en marzo de 2024', 'en la última página también');
+    await f.elegir('Año', 2022);
+    await page.click('#finish-confirm-btn');
+    comprobar(await page.locator('#finish-book-modal').isVisible() && await page.locator('#finish-book-modal .fecha-fin-aviso').isVisible(), 'si no cuadran, no lo mueve y lo dice');
+    await i.elegir('Año', 2022);
+    await page.click('#finish-confirm-btn');
+    await queda(b, ['libros-terminados', '2022', undefined], 'corregidas, sí');
+    await quedaInicio(b, '2022', 'con las dos');
+    await acabar(c);
+    await page.click('#finish-confirm-btn');
+    await queda(c, ['libros-terminados', HOY, undefined], 'sin inicio también se termina');
+    await quedaInicio(c, undefined, 'y no se inventa');
+});
+
+await caso('orden', 'Un inicio posterior al fin', async (page) => {
+    const [id, otro] = await Promise.all([crearLibro('o1', { fechaInicio: '2022-03', fechaFin: '2022-04-10' }),
+        crearLibro('o2', { section: 'leyendo-ahora', currentPage: 9, fechaInicio: '2024-03' })]);
+    await abrirFicha(page, id);
+    const [i, f] = ['#detail-inicio', '#detail-fecha'].map((x) => selector(page, x));
+    const aviso = page.locator('#detail-fecha-section .fecha-fin-aviso');
+    await f.elegir('Año', 2018);
+    comprobar(await aviso.isVisible(), 'avisa');
+    await page.waitForTimeout(700);
+    comprobar(JSON.stringify(await guardado(id)) === '["libros-terminados","2022-04-10",null]', 'y no guarda');
+    await i.elegir('Año', 2017);
+    comprobar(!(await aviso.isVisible()), 'al corregir la otra se quita');
+    await queda(id, ['libros-terminados', '2018', undefined], 'y se guarda el fin');
+    await quedaInicio(id, '2017', 'y el inicio');
+    await cerrarFicha(page);
+    await mover(page, otro, 'libros-terminados');
+    await selector(page, '#mover-fecha').elegir('Año', 2021);
+    await page.click('#save-details-btn');
+    await page.getByText('Corrige una de las dos').first().waitFor();
+    await page.waitForTimeout(700);
+    comprobar(await page.locator('#book-detail-modal').isVisible() && (await guardado(otro))[0] === 'leyendo-ahora', 'al mover tampoco se guarda');
+    await page.selectOption('#move-book-select', 'leyendo-ahora');
+    await guardarFicha(page);
+    await quedaInicio(otro, '2024-03', 'y si se deja donde estaba, no pasa nada');
+});
+
+await caso('pendiente', 'Al devolverlo a Próximas', async (page) => {
+    const [viejo, deHoy] = await Promise.all([
+        crearLibro('p1', { section: 'leyendo-ahora', currentPage: 0, fechaInicio: '2024-03' }),
+        crearLibro('p2', { section: 'leyendo-ahora', currentPage: 0, fechaInicio: HOY })]);
+    const dialogo = page.locator('dialog.app-dialog[open]');
+    await mover(page, viejo, 'proximas-lecturas');
+    await page.click('#save-details-btn');
+    comprobar((await dialogo.innerText()).includes('marzo de 2024'), 'avisa de que se borra el inicio');
+    await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+    await page.waitForFunction(() => document.getElementById('move-book-select').value === 'leyendo-ahora');
+    comprobar((await guardado(viejo))[0] === 'leyendo-ahora', 'se puede cancelar');
+    await page.selectOption('#move-book-select', 'proximas-lecturas');
+    await page.click('#save-details-btn');
+    await dialogo.locator('.app-dialog-confirm').click();
+    await queda(viejo, ['proximas-lecturas', undefined, undefined], 'al aceptar se mueve');
+    await quedaInicio(viejo, undefined, 'sin inicio');
+    await page.waitForFunction(() => !document.getElementById('book-detail-modal').open);
+    await mover(page, deHoy, 'proximas-lecturas');
+    await guardarFicha(page);
+    await queda(deHoy, ['proximas-lecturas', undefined, undefined], 'el de hoy, sin preguntar');
+    await quedaInicio(deHoy, undefined, 'y también se borra');
+});
+
+await caso('recomendar', 'Empezar uno recomendado', async (page) => {
+    const id = await crearLibro('recomendado', { section: 'proximas-lecturas', currentPage: 0 });
+    await page.waitForSelector(`.book[data-id="${id}"]`, { state: 'attached' });
+    await page.evaluate(() => document.getElementById('recommend-btn').click());
+    const suyo = page.locator('#recommend-list > *', { hasText: 'Libro recomendado' }).getByRole('button', { name: /Empezar a leerlo/ });
+    for (let n = 0; n < 40 && !(await suyo.count()); n++) {
+        await page.waitForTimeout(150);
+        if (await page.locator('.recommend-action').count() && !(await suyo.count())) await page.click('#reshuffle-recommend-btn');
+    }
+    await suyo.click();
+    await queda(id, ['leyendo-ahora', undefined, undefined], 'pasa a Leyendo ahora');
+    await quedaInicio(id, HOY, 'empezado hoy');
 });
 
 if (CAPTURAS && toca('fotos')) {
     mkdirSync(CAPTURAS, { recursive: true });
-    const [a, b, c] = await Promise.all([crearLibro('Leviatán', { fechaFin: '2026-11-08', fechasAnteriores: ['2019'] }),
-        crearLibro('La noche', { fechaFin: '2019' }), crearLibro('Brooklyn', { section: 'leyendo-ahora', currentPage: 190 })]);
-    for (const v of [{ n: 'escritorio-claro' }, { n: 'escritorio-oscuro', oscuro: true },
-        { n: 'movil-claro', ancho: 390, alto: 844, movil: true }, { n: 'movil-oscuro', ancho: 390, alto: 844, movil: true, oscuro: true }]) {
-        const { ctx, page } = await abrir(v);
+    const [a, c, d] = await Promise.all([crearLibro('Leviatán', { fechaInicio: '2026-10-20', fechaFin: '2026-11-08', fechasAnteriores: ['2019'] }),
+        crearLibro('Brooklyn', { section: 'leyendo-ahora', currentPage: 190, fechaInicio: '2026-12-03' }),
+        crearLibro('Solaris', { section: 'proximas-lecturas', currentPage: 0 })]);
+    const MOVIL = { ancho: 390, alto: 844, movil: true };
+    // Siempre con fecha: en diciembre, el tema normal saldría de Navidad.
+    const [NORMAL, NAVIDAD, HALLOWEEN] = ['2026-11-15', '2026-12-20', '2026-10-25'];
+    const centrar = (page, caja) => page.locator(caja).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const vistas = [{ n: 'escritorio-claro' }, { n: 'escritorio-oscuro', oscuro: true },
+        { n: 'movil-claro', ...MOVIL }, { n: 'movil-oscuro', ...MOVIL, oscuro: true },
+        { n: 'movil-halloween-claro', ...MOVIL, tema: HALLOWEEN }, { n: 'movil-halloween-oscuro', ...MOVIL, tema: HALLOWEEN, oscuro: true },
+        { n: 'movil-navidad-claro', ...MOVIL, tema: NAVIDAD }, { n: 'movil-navidad-oscuro', ...MOVIL, tema: NAVIDAD, oscuro: true }];
+    for (const v of vistas) {
+        const { ctx, page } = await abrir({ tema: NORMAL, ...v });
         const foto = async (n) => { await page.waitForTimeout(500); await page.screenshot({ path: `${CAPTURAS}/${n}-${v.n}.png` }); };
-        await page.locator(`.book[data-id="${b}"]`).evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
-        await foto('biblioteca');
+        await abrirFicha(page, c);
+        await centrar(page, '#detail-fecha-section');
+        await foto('1-leyendo');
+        await cerrarFicha(page);
+        await mover(page, d, 'leyendo-ahora');
+        await centrar(page, '#mover-inicio');
+        await foto('2-empezar');
+        await cerrarFicha(page);
         await abrirFicha(page, a);
-        await selector(page, '#detail-fecha').boton.click();
-        await page.locator('#detail-fecha-section').evaluate((el) => el.scrollIntoView({ block: 'center' }));
-        await foto('ficha');
+        await selector(page, '#detail-inicio').boton.click();
+        await centrar(page, '#detail-fecha-section');
+        await foto('3-terminado');
+        await selector(page, '#detail-inicio').elegir('Mes', 12);
+        await foto('4-no-cuadran');
         await cerrarFicha(page);
         await mover(page, c, 'libros-terminados');
-        await page.locator('#mover-fecha').evaluate((el) => el.scrollIntoView({ block: 'center' }));
-        await foto('mover');
+        await centrar(page, '#mover-fecha');
+        await foto('5-mover');
         await page.selectOption('#move-book-select', 'leyendo-ahora');
         await page.fill('#current-page', '200');
         await guardarFicha(page);
         await page.waitForSelector('#finish-book-modal[open]');
-        await foto('ultima');
+        await foto('6-ultima');
         await page.click('#finish-cancel-btn');
         await page.evaluate(() => document.getElementById('add-book-modal').showModal());
         await page.selectOption('#section', 'libros-terminados');
-        await selector(page, '#add-fecha').boton.click();
-        await page.locator('#add-fecha').evaluate((el) => el.scrollIntoView({ block: 'center' }));
-        await foto('anadir');
+        await centrar(page, '#add-inicio');
+        await foto('7-anadir');
         await ctx.close();
         await pedir(`/books/${c}?updateMask.fieldPaths=currentPage`, { method: 'PATCH', body: JSON.stringify({ fields: aCampos({ currentPage: 190 }) }) });
     }
