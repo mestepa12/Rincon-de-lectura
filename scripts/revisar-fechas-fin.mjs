@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Libros terminados: cuántos hay, de dónde vienen y cuántos tienen fecha.
+// Libros terminados: cuántos hay, de dónde vienen y cuántos tienen fecha. Y de
+// los que se están leyendo, a cuántos les pondría inicio el cronómetro.
 //
 //   node scripts/revisar-fechas-fin.mjs --emulador
 //   node scripts/revisar-fechas-fin.mjs --proyecto prod
@@ -10,11 +11,15 @@
 // volver a pedir el CSV de Goodreads, las sesiones del cronómetro o ponerlas
 // en bloque a mano.
 //
+// En «Leyendo ahora» mira si la primera sesión empieza en la página 0: solo
+// entonces su día es el de inicio. Si empieza más adelante, el libro ya estaba
+// empezado. Las sesiones de una lectura anterior del mismo libro no cuentan.
+//
 // SOLO LECTURA: ninguna escritura (ni set, update, delete, batch ni
 // runTransaction). Solo recuentos: ni títulos, ni nombres, ni correos, ni
 // uids. Los identificadores se descargan únicamente para agrupar y cruzar.
 //
-// Coste: 1 lectura por libro terminado, 1 por sesión de lectura y 1 por libro
+// Coste: 1 lectura por libro terminado o en «Leyendo ahora», 1 por sesión de lectura y 1 por libro
 // importado de Goodreads (de cualquier sección), más unos pocos count(). Antes de leer nada dice cuántas serán; si pasan de --tope
 // (10.000 por defecto) se para. Al día hay 50.000 gratis por proyecto.
 //
@@ -96,9 +101,10 @@ try {
   const sesiones = db.collectionGroup('sessions');
   // De cualquier sección: una cuenta importó aunque no fuera nada terminado.
   const importados = db.collection('books').where('importedFrom', '==', 'goodreads');
-  const totales = await Promise.all([db.collection('books'), terminados, sesiones, importados].map(cuenta));
-  const [nLibros, nTerminados, nSesiones, nImportados] = totales;
-  const aLeer = nTerminados + nSesiones + nImportados;
+  const leyendo = db.collection('books').where('section', '==', 'leyendo-ahora');
+  const totales = await Promise.all([db.collection('books'), terminados, sesiones, importados, leyendo].map(cuenta));
+  const [nLibros, nTerminados, nSesiones, nImportados, nLeyendo] = totales;
+  const aLeer = nTerminados + nSesiones + nImportados + nLeyendo;
   const deCuentas = totales.reduce((a, n) => a + Math.max(1, Math.ceil(n / 1000)), 0);
   console.log(`  Lecturas: ~${deCuentas} de recuentos y ${aLeer} de libros y sesiones (tope ${tope}).\n`);
 
@@ -106,10 +112,11 @@ try {
     console.error(color.amarillo(`⚠ Pasa del tope: no se lee nada más. Si es aceptable, repite con --tope ${aLeer + 200}.\n`));
     process.exitCode = 2;
   } else {
-    const [snapLibros, snapSesiones, snapImportados] = await Promise.all([
+    const [snapLibros, snapSesiones, snapImportados, snapLeyendo] = await Promise.all([
       terminados.select('userId', 'importedFrom', 'totalPages', 'fechaFin').get(),
-      sesiones.select('bookId', 'pageEnd').get(),
+      sesiones.select('bookId', 'startAtMs', 'pageStart', 'pageEnd').get(),
       importados.select('userId').get(),
+      leyendo.select('userId', 'totalPages', 'currentPage', 'fechaInicio').get(),
     ]);
     const libros = snapLibros.docs.map((d) => ({ id: d.id, ...d.data() }));
 
@@ -164,6 +171,36 @@ try {
       fila('  no importaron', grupo.filter((id) => !importaron.has(id)).length, grupo.length);
       fila('    sus libros sin fecha', deLasDemas.length, sin.length);
     }
+    // ¿Merece la pena proponer el inicio con el cronómetro?
+    const sesionesDe = new Map();
+    for (const d of snapSesiones.docs) {
+      const clave = `${d.ref.parent.parent?.id}/${d.get('bookId')}`;
+      if (!sesionesDe.has(clave)) sesionesDe.set(clave, []);
+      sesionesDe.get(clave).push(d.data());
+    }
+    /** La primera sesión de la lectura en curso, o undefined si no hay. */
+    const primeraSesion = (l) => {
+      const suyas = (sesionesDe.get(`${l.userId}/${l.id}`) ?? []).sort((a, b) => a.startAtMs - b.startAtMs);
+      const acaba = (s) => l.totalPages > 0 && s.pageEnd >= l.totalPages;
+      // Llegó al final y ahora va por detrás: lo está releyendo sin cronómetro.
+      if (suyas.length && acaba(suyas.at(-1))) return (l.currentPage ?? 0) < l.totalPages ? undefined : suyas[suyas.slice(0, -1).findLastIndex(acaba) + 1];
+      return suyas[suyas.findLastIndex(acaba) + 1];
+    };
+    const enCurso = snapLeyendo.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const sinInicio = enCurso.filter((l) => !l.fechaInicio).map((l) => ({ ...l, primera: primeraSesion(l) }));
+    const desdeCero = sinInicio.filter((l) => l.primera && !(l.primera.pageStart > 0));
+    const empezados = sinInicio.filter((l) => l.primera?.pageStart > 0);
+    const sinSesiones = sinInicio.filter((l) => !l.primera);
+    console.log(color.negrita('\nLeyendo ahora: ¿sabe el cronómetro cuándo empezaron?'));
+    fila('En «Leyendo ahora»', enCurso.length, nLibros);
+    fila('  cuentas con alguno', cuentas(enCurso));
+    fila('  con fecha de inicio', enCurso.length - sinInicio.length, enCurso.length);
+    fila('Sin fecha de inicio', sinInicio.length, enCurso.length);
+    fila('  primera sesión desde la página 0 (se podría proponer)', desdeCero.length, sinInicio.length);
+    fila('    cuentas', cuentas(desdeCero));
+    fila('  primera sesión con el libro ya empezado', empezados.length, sinInicio.length);
+    fila('  sin ninguna sesión de esta lectura', sinSesiones.length, sinInicio.length);
+    fila('    y siguen en la página 0', sinSesiones.filter((l) => !(l.currentPage > 0)).length, sinSesiones.length);
     console.log('');
   }
 } catch (error) {
