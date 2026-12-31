@@ -84,6 +84,8 @@ import {
 import { enviarEvento } from './analitica.js';
 import { mostrarAvisoEncuesta } from './aviso-encuesta.js'; // TEMPORAL: encuesta
 import { iniciarBingo, bingoEnVistaDeAmiga } from './bingo.js';
+import { iniciarCorreoConfirmado } from './tira-correo.js';
+import { marcarPrimeraApertura } from './primera-apertura.js';
 
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -145,7 +147,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- EL PORTERO: Vigilando la entrada ---
     onAuthStateChanged(auth, (user) => {
-        if (!(user && user.emailVerified)) return;
+        if (!user) return;
 
         // Guard anti-abandono: un usuario de Google que cerró la pantalla
         // de onboarding tiene sesión viva pero ningún perfil ni username
@@ -168,7 +170,8 @@ document.addEventListener('DOMContentLoaded', () => {
         // cambia, este guard vuelve a ser bloqueante.
         getDoc(doc(db, 'users', user.uid))
             .then((perfil) => {
-                if (!perfilCompleto(perfil)) window.location.replace('onboarding.html');
+                if (!perfilCompleto(perfil)) { window.location.replace('onboarding.html'); return; }
+                marcarPrimeraApertura(db, user.uid);
             })
             .catch((e) => {
                 // Sin red no se puede decidir: se deja pasar y se reintenta
@@ -178,7 +181,8 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
         runApp(user);
-        mostrarAvisoEncuesta(); // TEMPORAL: encuesta (ver aviso-encuesta.js)
+        // Con la tira del correo a la vista, la encuesta espera: de una en una.
+        if (user.emailVerified) mostrarAvisoEncuesta(); // TEMPORAL: encuesta (ver aviso-encuesta.js)
     });
         // --- FUNCIÓN DE MIGRACIÓN (SOLO PARA TRASPASAR DATOS) ---
 /*    async function migrarLibrosAntiguos(user) {
@@ -230,6 +234,10 @@ document.addEventListener('DOMContentLoaded', () => {
         // nombre puede parecerse, el correo no. Va antes que nada para que
         // esté pintado aunque falle cualquier carga posterior.
         pintarCuentaActiva(user.email);
+
+        // Lo social pide el correo confirmado. Las reglas de Firestore lo
+        // rechazan de todos modos; esto lo explica antes de intentarlo.
+        const { exigir: exigirCorreo } = iniciarCorreoConfirmado(user);
 
         // Referencias a colecciones (Sintaxis V10)
         const booksCollection = collection(db, 'books');
@@ -1659,6 +1667,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const sendComment = async () => {
                 const text = input.value.trim();
                 if (!text) return;
+                if (!(await exigirCorreo('comentar en el Club'))) return;
                 // Página actual real: si el usuario ha tocado el input de progreso
                 // sin guardar, usamos lo que ve en pantalla
                 let page = myPage;
@@ -2335,6 +2344,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // --- Lógica para Aceptar/Rechazar ---
         const aceptarSolicitud = async (friendId, requestData) => {
+            if (!(await exigirCorreo('aceptar amistades'))) return;
             try {
                 // Mi nombre primero: si no se sabe, no se escribe nada (antes
                 // se colaba aquí el prefijo de mi correo, en la lista de la
@@ -2404,6 +2414,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 return;
             }
+
+            if (!(await exigirCorreo('pedir amistad'))) return;
 
             const btn = document.querySelector(`button[data-uid="${targetUser.uid}"]`); 
             if(btn) btn.textContent = "Enviando...";
@@ -2601,6 +2613,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const sendChatText = async () => {
             const text = chatInput.value.trim();
             if (!text) return;
+            if (!(await exigirCorreo('escribir en el chat'))) return;
             chatSendBtn.disabled = true;
             try {
                 await sendChatPayload({ type: 'text', text });
@@ -2617,6 +2630,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const sendChatBook = async () => {
             const book = booksData.find(b => b.id === chatBookSelect.value);
             if (!book) return;
+            if (!(await exigirCorreo('compartir libros en el chat'))) return;
             chatBookSendBtn.disabled = true;
             try {
                 await sendChatPayload({
@@ -3938,6 +3952,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const sel = content.querySelector('#buddy-friend-select');
                 const friend = myFriendsInfo.find(f => f.uid === sel.value);
                 if (!friend) return;
+                if (!(await exigirCorreo('proponer una lectura compartida'))) return;
                 const btn = content.querySelector('#buddy-invite-btn');
                 btn.disabled = true;
                 try {

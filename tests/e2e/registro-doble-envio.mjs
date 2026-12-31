@@ -15,7 +15,7 @@
 //
 // También comprueba que una cuenta de correo sin verificar que termina el
 // onboarding (lo que pasa si falla guardar el nombre en el registro) acaba
-// en el aviso de verificación y no en un bucle login ↔ biblioteca.
+// en la biblioteca, con la tira de confirmar el correo, y sin bucles.
 //
 // Las cuentas que crea las borra al terminar, con su perfil y su reserva.
 import { createRequire } from 'node:module';
@@ -35,7 +35,7 @@ const admin = initializeApp({ projectId: PROD });
 const adminDb = getFirestore(admin);
 const adminAuth = getAuth(admin);
 
-const APP = 'http://localhost:5173';
+const APP = process.env.RINCON_APP || 'http://localhost:5173';
 const CLAVE = 'prueba1234';
 const marca = Date.now().toString(36);
 
@@ -98,9 +98,7 @@ async function comprobarAlta(page, altas, email, nombre) {
     comprobar(!!uid && reserva?.uid === uid, 'la reserva del nombre apunta a esa cuenta');
     const perfil = (await adminDb.doc(`users/${uid}`).get()).data();
     comprobar(perfil?.username === nombre, 'tiene perfil con su nombre');
-    comprobar(new URL(page.url()).pathname.includes('login'), `acaba en el login (está en ${new URL(page.url()).pathname})`);
-    const aviso = await page.textContent('#login-error').catch(() => '');
-    comprobar(!/ya existe/i.test(aviso || ''), 'no aparece "Ya existe una cuenta con este correo"');
+    comprobar(new URL(page.url()).pathname.includes('biblioteca'), `acaba en la biblioteca (está en ${new URL(page.url()).pathname})`);
 }
 
 const browser = await chromium.launch();
@@ -217,20 +215,17 @@ try {
         await page.fill('#email', email);
         await page.fill('#password', CLAVE);
         await page.click('#login-form button[type=submit]');
-        await page.waitForFunction(() => /Verifica/.test(document.getElementById('login-error')?.textContent || ''), null, { timeout: 10000 });
-
-        await page.goto(`${APP}/onboarding.html`);
+        // La biblioteca ve que no hay perfil y la manda a elegir nombre.
+        await page.waitForURL((u) => u.pathname.includes('onboarding'), { timeout: 15000 });
         await page.waitForSelector('#cuenta-activa:not([hidden])', { timeout: 10000 });
         await page.fill('#username', nombre);
         navegaciones = 0;
         await page.click('#onboarding-submit');
-        await page.waitForURL((u) => u.pathname.includes('login'), { timeout: 10000 }).catch(() => {});
+        await page.waitForURL((u) => u.pathname.includes('biblioteca'), { timeout: 10000 }).catch(() => {});
         await page.waitForTimeout(3000); // si hubiera bucle, seguiría navegando
-        comprobar(new URL(page.url()).pathname.includes('login'), `acaba en el login (está en ${new URL(page.url()).pathname})`);
+        comprobar(new URL(page.url()).pathname.includes('biblioteca'), `acaba en la biblioteca (está en ${new URL(page.url()).pathname})`);
         comprobar(navegaciones <= 2, `sin bucle de redirecciones (${navegaciones} navegaciones)`);
-        comprobar(await page.isVisible('#msg-verificacion'), 've el aviso de verificación');
-        const marcaPuesta = await page.evaluate(() => localStorage.getItem('rincon_logged_in'));
-        comprobar(marcaPuesta !== '1', 'no queda la marca de sesión que dispara el bucle');
+        comprobar(await page.isVisible('.tira-correo'), 've la tira de confirmar el correo');
         const reserva = (await adminDb.doc(`usernames/${nombre.toLowerCase()}`).get()).data();
         comprobar(reserva?.uid === uid, 'el nombre elegido queda reservado para ella');
         await contexto.close();

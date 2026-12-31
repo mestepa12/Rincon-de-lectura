@@ -8,8 +8,9 @@
 //   node scripts/revisar-primer-dia.mjs --proyecto prod --tope 20000
 //
 // Límites de los datos:
-//   - Abrir la biblioteca solo deja marca hasta el 11/09/2026. En altas
-//     posteriores se deduce de si pudo entrar, y así lo dice la tabla.
+//   - Abrir la biblioteca solo deja marca hasta el 11/09/2026 y desde el
+//     02/01/2027 (privado/apertura). Entre medias se deduce de si pudo
+//     entrar, y así lo dice la tabla.
 //   - Se mira el primer libro que QUEDA. Si borró los primeros o restauró una
 //     copia, saldrá más tarde de lo que fue. Lo de antes de diciembre de 2025
 //     se migró de sitio y lleva la fecha de la migración.
@@ -20,8 +21,9 @@
 // clasificarlos y no se imprimen. Tampoco uids, nombres ni títulos: solo
 // recuentos y, para reconocer pruebas propias, los días con más altas.
 //
-// Coste: 1 lectura por perfil, por libro (de todas las secciones) y por
-// solicitud de amistad pendiente, y 6 por perfil sin libros. Antes de leer dice
+// Coste: 1 lectura por perfil, por libro (de todas las secciones), por
+// solicitud de amistad pendiente y por documento privado (como mucho 2 por
+// perfil), y 5 por perfil sin libros. Antes de leer dice
 // cuántas serán; si pasan de --tope (10.000 por defecto) se para.
 // Authentication no cobra.
 //
@@ -127,44 +129,49 @@ async function cuentasAuth() {
   return cuentas;
 }
 
-/** Rastros de un perfil sin libros: 6 lecturas. */
+/** Rastros de un perfil sin libros: 5 lecturas. */
 async function actividadDe(uid) {
   const perfil = db.collection('users').doc(uid);
-  const [sesiones, amigos, bingo, papelera, comentarios, privado] = await Promise.all([
+  const [sesiones, amigos, bingo, papelera, comentarios] = await Promise.all([
     cuenta(perfil.collection('sessions')),
     cuenta(perfil.collection('friends')),
     cuenta(perfil.collection('bingo')),
     cuenta(db.collection('papelera').where('userId', '==', uid)),
     cuenta(db.collection('book_comments').where('uid', '==', uid)),
-    perfil.collection('privado').doc('notificaciones').get(),
   ]);
-  return { sesiones, amigos, bingo, papelera, comentarios, push: (privado.get('tokens') ?? []).length > 0 };
+  return { sesiones, amigos, bingo, papelera, comentarios };
 }
 
 try {
-  const [qPerfiles, qLibros, qSolicitudes] = [db.collection('users'), db.collection('books'), db.collectionGroup('friend_requests')];
-  const [nPerfiles, nLibros, nSolicitudes] = await Promise.all([qPerfiles, qLibros, qSolicitudes].map(cuenta));
+  const [qPerfiles, qLibros, qSolicitudes, qPrivado] = [db.collection('users'), db.collection('books'),
+    db.collectionGroup('friend_requests'), db.collectionGroup('privado')];
+  const [nPerfiles, nLibros, nSolicitudes, nPrivado] = await Promise.all([qPerfiles, qLibros, qSolicitudes, qPrivado].map(cuenta));
   // En el peor caso, como si ningún perfil tuviera libros.
-  const aLeer = nPerfiles * 7 + nLibros + nSolicitudes;
+  const aLeer = nPerfiles * 6 + nLibros + nSolicitudes + nPrivado;
   console.log(`  Lecturas: ${aLeer} como mucho (tope ${tope}).`);
 
   if (aLeer > tope) {
     console.error(color.amarillo(`\n⚠ Pasa del tope: no se lee nada más. Si es aceptable, repite con --tope ${aLeer + 200}.\n`));
     process.exitCode = 2;
   } else {
-    const [cuentas, snapPerfiles, snapLibros, snapSolicitudes] = await Promise.all([
+    const [cuentas, snapPerfiles, snapLibros, snapSolicitudes, snapPrivado] = await Promise.all([
       cuentasAuth(),
       qPerfiles.select('totalPaginasLeidas', 'quizResults', 'logrosDesbloqueados', 'objetivoPaginasDiarias', 'objetivoPaginasSemanales', 'decosColocados').get(),
       qLibros.select('userId', 'importedFrom').get(),
       qSolicitudes.select('fromUid').get(),
+      qPrivado.select('tokens', 'primera').get(),
     ]);
     const libros = snapLibros.docs.map((d) => ({ uid: d.get('userId'), creado: d.createTime.toMillis(), importado: Boolean(d.get('importedFrom')) }));
+    const de = (d) => d.ref.parent.parent.id;
+    const conPush = new Set(snapPrivado.docs.filter((d) => d.get('tokens')?.length > 0).map(de));
+    const abrieron = new Set(snapPrivado.docs.filter((d) => d.id === 'apertura').map(de));
     const conLibros = new Set(libros.map((l) => l.uid));
     const perfiles = snapPerfiles.docs.map((d) => {
       const logros = d.get('logrosDesbloqueados') ?? [];
       return {
         uid: d.id,
         marca: d.get('totalPaginasLeidas') !== undefined,
+        apertura: abrieron.has(d.id),
         quiz: Object.keys(d.get('quizResults') ?? {}).length > 0,
         tuvoLibro: logros.includes('primer_libro'),
         logros: logros.length > 0,
@@ -178,7 +185,7 @@ try {
     const sinLibros = perfiles.filter((p) => !conLibros.has(p.uid));
     for (let i = 0; i < sinLibros.length; i += 10) {
       await Promise.all(sinLibros.slice(i, i + 10).map(async ({ uid }) => {
-        actividad.set(uid, { ...await actividadDe(uid), solicitudes: pidieron.filter((x) => x === uid).length });
+        actividad.set(uid, { ...await actividadDe(uid), push: conPush.has(uid), solicitudes: pidieron.filter((x) => x === uid).length });
       }));
     }
     for (const { titulo, columnas, filas } of resumirPrimerDia({ cuentas, perfiles, libros, actividad })) {

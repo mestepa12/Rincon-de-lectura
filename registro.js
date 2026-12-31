@@ -41,8 +41,8 @@ export function unoALaVez(fn) {
  *  - { estado: 'sin-perfil', uid, error }    la cuenta existe, pero el perfil
  *                                            y el nombre no: al onboarding.
  *  - { estado: 'sin-verificacion', uid, error }  alta completa, falló el correo
- *                                            de verificación: al aviso, que
- *                                            tiene el botón de reenviar.
+ *                                            de verificación: la tira de la
+ *                                            biblioteca deja reenviarlo.
  *  - { estado: 'completa', uid }
  */
 
@@ -75,8 +75,8 @@ export async function altaConCorreo({ username }, deps) {
     try {
         await deps.guardarPerfilYReserva(uid, username, clave);
     } catch (error) {
-        // Sin perfil no hay alta que medir, pero sí correo que verificar: el
-        // onboarding la manda luego a la biblioteca, que lo exige.
+        // Sin perfil no hay alta que medir, pero sí correo que confirmar:
+        // tras el onboarding, la biblioteca se lo pedirá.
         await deps.enviarVerificacion().catch(() => {});
         return { estado: 'sin-perfil', uid, error };
     }

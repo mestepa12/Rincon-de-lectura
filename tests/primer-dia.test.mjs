@@ -33,6 +33,12 @@ test('hasta dónde llegó cada cuenta', () => {
   assert.equal(paso(c(), p({ marca: true }), false, false), 'abrio');
   assert.equal(paso(c(), p({ quiz: true }), false, true), 'abrio');
   assert.equal(paso(c(), p(), true, false), 'abrio');
+  // Desde enero se entra sin confirmar y la apertura queda apuntada.
+  const ENE = Date.UTC(2027, 0, 5);
+  const nueva = c({ alta: ENE, acceso: ENE, inicioSesion: ENE, verificada: false });
+  assert.equal(paso(nueva, p({ apertura: true }), false, false), 'abrio');
+  assert.equal(paso(nueva, p(), false, false), 'noAbrio');
+  assert.equal(paso(nueva, p({ quiz: true }), false, false), 'test');
 });
 
 const cuenta = (alta, uso, mas) => ({ alta, acceso: alta + uso, inicioSesion: alta, google: true, verificada: true, correo: 'x@otro.es', ...mas });
@@ -66,7 +72,8 @@ test('de dónde partimos', () => {
 });
 
 test('cuándo llegaron y si fue de golpe', () => {
-  assert.deepEqual(tablas.find((t) => t.titulo === 'Altas por mes').filas, [['2026-06', [2], [1, 2]], ['2026-10', [3], [2, 3]]]);
+  assert.deepEqual(tablas.find((t) => t.titulo === 'Altas por mes').filas, [
+    ['2026-06', [2], [1, 2], [0, 2], [0, 2]], ['2026-10', [3], [2, 3], [1, 3], [1, 3]]]);
   assert.deepEqual(tablas.find((t) => t.titulo.startsWith('Días con más')).filas[0], ['2026-10-05', [3], [2, 3]]);
   assert.deepEqual(valor('¿De golpe', 'Altas sin libros a menos'), [[2, 3]]);
 });

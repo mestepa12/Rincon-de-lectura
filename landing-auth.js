@@ -7,33 +7,21 @@
 // El script inline del <head> ya cubre la redirección instantánea de usuarios
 // con sesión marcada en localStorage. Este módulo solo cubre el caso raro de
 // sesión de Firebase viva sin ese flag, y para eso no hace falta cargar el
-// SDK: Firebase Auth persiste la sesión en la base IndexedDB
-// "firebaseLocalStorageDb", así que basta con comprobar si esa base existe.
-// Si no existe, no hay sesión posible y nos ahorramos los 260 KB enteros.
-
-const DB_SESION = 'firebaseLocalStorageDb';
-
-// true solo si Firebase llegó a crear su base de sesión en este navegador.
-async function haySesionPersistida() {
-    if (!('indexedDB' in window)) return false;
-
-    // indexedDB.databases() no existe en Firefox < 126 ni en Safari < 14.
-    // Sin él no se puede listar, así que se asume que puede haber sesión y se
-    // deja que el SDK lo resuelva: preferimos cargar de más antes que dejar a
-    // un usuario con sesión sin redirigir.
-    if (typeof indexedDB.databases !== 'function') return true;
-
+// SDK: firebase-init.js la guarda en localStorage (browserLocalPersistence),
+// en una clave "firebase:authUser:<apiKey>:<app>". Si no está, no hay sesión
+// posible y nos ahorramos los 260 KB enteros. (Antes se buscaba en IndexedDB,
+// donde la app no la guarda: nunca se encontraba.)
+const haySesionPersistida = () => {
     try {
-        const bases = await indexedDB.databases();
-        return bases.some((b) => b.name === DB_SESION);
+        return Object.keys(localStorage).some((clave) => clave.startsWith('firebase:authUser:'));
     } catch {
-        return true;
+        return false; // sin almacén tampoco hay sesión que recuperar
     }
-}
+};
 
 // Se programa en idle: la comprobación no compite con el primer pintado.
-async function cargarAuthSiHaySesion() {
-    if (await haySesionPersistida()) {
+function cargarAuthSiHaySesion() {
+    if (haySesionPersistida()) {
         import('./auth.js');
     }
 }

@@ -10,6 +10,10 @@ export const CAMINO_ACTUAL = Date.UTC(2026, 6, 23);
 // Hasta aquí, abrir la biblioteca escribía totalPaginasLeidas aunque fuera 0
 // (290591a lo quitó). Después, una biblioteca vacía ya no deja marca.
 export const FIN_DE_LA_MARCA = Date.UTC(2026, 8, 11);
+// Desde aquí se entra sin confirmar el correo y la primera apertura de la
+// biblioteca queda apuntada (privado/apertura). Es el día
+// siguiente al despliegue previsto (2 de enero): si se retrasa, cambiarla.
+export const MARCA_NUEVA = Date.UTC(2027, 0, 3);
 
 const FORMATO = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' });
 /** 'AAAA-MM-DD' en hora de Madrid. */
@@ -32,7 +36,7 @@ export const buzon = (correo) => {
 export const pareceDePrueba = (correo) => /\+|test|prueba|demo|ejemplo|example/i.test(correo);
 
 export const PASOS = {
-  sinVerificar: 'No verificó el correo: no pudo entrar nunca',
+  sinVerificar: 'No verificó el correo: no pudo entrar (hasta 01/2027)',
   sinVolver: 'Verificó, pero no consta que volviera a iniciar sesión',
   noAbrio: 'Pudo entrar y no abrió la biblioteca',
   test: 'Hizo el test y no consta que pasara de ahí',
@@ -42,7 +46,10 @@ export const PASOS = {
 
 /** Hasta dónde llegó una cuenta con perfil. */
 export function paso(c, p, tieneLibros, rastro) {
-  if (tieneLibros || p.marca || rastro) return 'abrio';
+  if (tieneLibros || p.marca || p.apertura || rastro) return 'abrio';
+  // Con la marca nueva, no tenerla es no haberla abierto. Confirmar o no el
+  // correo ya no cambia nada.
+  if (c.alta >= MARCA_NUEVA) return p.quiz ? 'test' : 'noAbrio';
   if (!c.verificada) return 'sinVerificar';
   if (p.quiz) return 'test';
   // Con la marca aún en uso, no tenerla es no haberla abierto.
@@ -55,7 +62,7 @@ export function paso(c, p, tieneLibros, rastro) {
  * @param {object} d
  * @param {Map<string, {alta: number, acceso: number|null, inicioSesion: number,
  *   google: boolean, verificada: boolean, correo: string}>} d.cuentas De Auth.
- * @param {{uid: string, marca: boolean, quiz: boolean, tuvoLibro: boolean, logros: boolean,
+ * @param {{uid: string, marca: boolean, apertura: boolean, quiz: boolean, tuvoLibro: boolean, logros: boolean,
  *   objetivos: boolean, decoro: boolean}[]} d.perfiles
  * @param {{uid: string, creado: number, importado: boolean}[]} d.libros Todos.
  * @param {Map<string, {sesiones: number, amigos: number, push: boolean, bingo: number,
@@ -88,11 +95,14 @@ export function resumirPrimerDia({ cuentas, perfiles, libros, actividad }) {
   const cols = ['sin libros', 'con libros'];
   const dos = (f, etiqueta, si) => f(etiqueta, [sin.filter(si).length, sin.length], [con.filter(si).length, con.length]);
 
-  fila = tabla('Altas por mes', ['altas', 'sin libros']);
+  // La medida de si el primer día mejora: con un libro antes de 24 horas.
+  const enElDia = (p) => p.con && primero.get(p.uid).creado - p.c.alta < DIA;
+  fila = tabla('Altas por mes', ['altas', 'sin libros', 'libro en 24 h', 'sin confirmar']);
   const meses = [...new Set(vivos.map((p) => dia(p.c.alta).slice(0, 7)))].sort();
   for (const m of meses) {
     const g = vivos.filter((p) => dia(p.c.alta).startsWith(m));
-    fila(m, [g.length], [g.filter((p) => !p.con).length, g.length]);
+    fila(m, [g.length], [g.filter((p) => !p.con).length, g.length], [g.filter(enElDia).length, g.length],
+      [g.filter((p) => !p.c.verificada).length, g.length]);
   }
   fila = tabla('Días con más altas sin libros', ['altas', 'sin libros']);
   const porDia = new Map();
