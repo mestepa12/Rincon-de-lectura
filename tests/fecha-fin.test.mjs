@@ -1,4 +1,4 @@
-// Fecha de fin de un libro: precisión variable, textos, relecturas, CSV y que
+// Fechas de inicio y fin de un libro: precisión variable, textos, relecturas, CSV y que
 // el formato sea el mismo que exigen las reglas.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import {
     FORMATO_FECHA_FIN, MAX_FECHAS_ANTERIORES, partesDeFecha, esFechaFin, componerFecha, topesDeFecha,
     fechaEnTexto, fraseLeido, fechaCorta, propuestaAlTerminar, fechasAlTerminar, limpiarAnteriores, fechaDeGoodreads,
+    cambioDeInicio, enOrden, fraseEmpezado, propuestaAlEmpezar,
 } from '../fecha-fin.js';
 import { COLUMNAS_EXPORTACION, filaGoodreadsALibro, filaPropiaALibro } from '../csv-formato.js';
 import { soloCamposDeLibro } from '../papelera.js';
@@ -48,7 +49,9 @@ test('textos según lo que se sepa; lo que no es una fecha no se enseña', () =>
     assert.equal(fraseLeido('2026-12'), 'Leído en diciembre de 2026');
     assert.equal(fraseLeido('2019'), 'Leído en 2019');
     assert.deepEqual(['2026-12-09', '2026-12', '2019'].map(fechaCorta), ['dic 2026', 'dic 2026', '2019']);
-    for (const f of MALAS) assert.equal(`${fechaEnTexto(f)}${fraseLeido(f)}${fechaCorta(f)}`, '');
+    assert.deepEqual(['2026-12-09', '2026-12', '2019'].map(fraseEmpezado),
+        ['Empezado el 9 de diciembre de 2026', 'Empezado en diciembre de 2026', 'Empezado en 2019']);
+    for (const f of MALAS) assert.equal(`${fechaEnTexto(f)}${fraseLeido(f)}${fraseEmpezado(f)}${fechaCorta(f)}`, '');
 });
 
 test('propone hoy solo si se estaba leyendo', () => {
@@ -65,6 +68,39 @@ test('sacarlo de Terminados y devolverlo el mismo mes no es una relectura', () =
     assert.equal(propuestaAlTerminar({ section: 'leyendo-ahora', fechaFin: HOY }, HOY), HOY);
     // Con solo el año no se sabe: se trata como otra lectura.
     assert.equal(propuestaAlTerminar({ section: 'leyendo-ahora', fechaFin: '2027' }, HOY), HOY);
+});
+
+test('inicio: hoy al empezar o releer; si ya estaba empezado, el que tuviera', () => {
+    for (const section of ['proximas-lecturas', 'lista-deseos', 'libros-terminados']) {
+        assert.equal(propuestaAlEmpezar({ section }, HOY), HOY, section);
+        assert.equal(propuestaAlEmpezar({ section, fechaInicio: '2024-01', fechaFin: '2024-02' }, HOY), HOY, section);
+    }
+    assert.equal(propuestaAlEmpezar({ section: 'libros-abandonados' }, HOY), '');
+    assert.equal(propuestaAlEmpezar({ section: 'libros-abandonados', fechaInicio: '2024-01' }, HOY), '2024-01');
+    assert.equal(propuestaAlEmpezar({ section: 'libros-abandonados', fechaInicio: 'ayer' }, HOY), '');
+});
+
+test('inicio: devolver a Leyendo ahora lo que se acaba de terminar no es releer', () => {
+    const terminado = { section: 'libros-terminados', fechaInicio: '2026-12-20' };
+    for (const fechaFin of [HOY, '2027-01']) assert.equal(propuestaAlEmpezar({ ...terminado, fechaFin }, HOY), '2026-12-20', fechaFin);
+    for (const fechaFin of ['2027', '2026-12', '2027-01-14']) assert.equal(propuestaAlEmpezar({ ...terminado, fechaFin }, HOY), HOY, fechaFin);
+});
+
+test('inicio: solo se escribe si cambia, y quitarlo borra el campo', () => {
+    assert.deepEqual(cambioDeInicio({}, HOY), { fechaInicio: HOY });
+    assert.deepEqual(cambioDeInicio({ fechaInicio: '2024' }, HOY), { fechaInicio: HOY });
+    assert.deepEqual(cambioDeInicio({ fechaInicio: '2024' }, ''), { fechaInicio: null });
+    assert.deepEqual([cambioDeInicio({}, ''), cambioDeInicio({ fechaInicio: HOY }, HOY)], [{}, {}]);
+});
+
+test('el inicio no va después del fin, comparando solo lo que se sepa de los dos', () => {
+    for (const [i, f] of [['2024-05-03', '2024-05-03'], ['2024-05-03', '2024-05'], ['2024-05-03', '2024'], ['2024', '2024-01-01'],
+        ['2023-12-31', '2024-01-01'], ['', '2024'], ['2024', ''], [undefined, undefined], ['x', '2024']]) {
+        assert.equal(enOrden(i, f), true, `${i} → ${f}`);
+    }
+    for (const [i, f] of [['2024-05-04', '2024-05-03'], ['2024-06', '2024-05-30'], ['2024-06-01', '2024-05'], ['2025-01-01', '2024'], ['2025', '2024']]) {
+        assert.equal(enOrden(i, f), false, `${i} → ${f}`);
+    }
 });
 
 test('una relectura guarda la fecha vieja; corregirla desde otra sección, no', () => {
@@ -115,8 +151,19 @@ test('CSV propio: ida y vuelta, y las copias antiguas siguen valiendo', () => {
     }
 });
 
+test('CSV propio: el inicio también vuelve, salvo si contradice al fin', () => {
+    assert.ok(COLUMNAS_EXPORTACION.includes('Fecha de inicio'));
+    const inicio = (Estado, i, f) => filaPropiaALibro({ Título: 'T', Estado, 'Fecha de inicio': i, 'Fecha de fin': f }).libro.fechaInicio;
+    assert.equal(inicio('Terminados', '2024-03', '2024-04-01'), '2024-03');
+    assert.equal(inicio('Terminados', '2024-03', ''), '2024-03');
+    assert.equal(inicio('Terminados', '2024-05', '2024-04-01'), undefined);
+    // Releyéndolo: el fin es de la vez anterior.
+    assert.equal(inicio('Leyendo ahora', '2024-05', '2024-04-01'), '2024-05');
+    for (const mala of ['', 'mar-24', undefined]) assert.ok(!('fechaInicio' in filaPropiaALibro({ Título: 'T', 'Fecha de inicio': mala }).libro));
+});
+
 test('la papelera se lleva las fechas', () => {
-    const fechas = { fechaFin: '2024', fechasAnteriores: ['2019'] };
+    const fechas = { fechaInicio: '2023', fechaFin: '2024', fechasAnteriores: ['2019'] };
     assert.deepEqual(soloCamposDeLibro({ id: 'x', ...fechas }), fechas);
 });
 

@@ -1,8 +1,9 @@
-// Cuándo se terminó un libro. Se guarda como texto con la precisión que la
+// Cuándo se empezó y se terminó un libro. Se guarda como texto con la precisión que la
 // lectora recuerde: "2026-12-29", "2026-12" o "2019". No es un Timestamp a
 // propósito: obligaría a inventar día y hora, y según la zona horaria
 // enseñaría el día anterior.
 //
+//   fechaInicio       cuándo empezó la última lectura; al releer se pierde la anterior
 //   fechaFin          la última vez que lo terminó
 //   fechasAnteriores  las otras veces, si lo ha releído
 //
@@ -100,12 +101,60 @@ export function fraseLeido(fecha) {
     return p ? `Leído ${p.dia ? 'el' : 'en'} ${fechaEnTexto(fecha)}` : '';
 }
 
+/** «Empezado el 3 de diciembre de 2026», «Empezado en 2019», o '' si no vale. */
+export function fraseEmpezado(fecha) {
+    const p = partesDeFecha(fecha);
+    return p ? `Empezado ${p.dia ? 'el' : 'en'} ${fechaEnTexto(fecha)}` : '';
+}
+
+/**
+ * ¿Puede ir ese inicio con ese fin? Se compara solo hasta donde se sepa de los
+ * dos: empezado el 3 de mayo de 2024 y leído «en 2024» no se contradicen.
+ * @param {string} inicio
+ * @param {string} fin
+ * @return {boolean} true también si falta alguna.
+ */
+export function enOrden(inicio, fin) {
+    if (!partesDeFecha(inicio) || !partesDeFecha(fin)) return true;
+    const n = Math.min(inicio.length, fin.length);
+    return inicio.slice(0, n) <= fin.slice(0, n);
+}
+
 /** Para la tarjeta de la biblioteca: «dic 2026» o «2019»; '' si no vale. */
 export function fechaCorta(fecha) {
     const p = partesDeFecha(fecha);
     if (!p) return '';
     return p.mes ? `${MESES[p.mes - 1].slice(0, 3)} ${p.anio}` : String(p.anio);
 }
+
+// Sacarlo de Terminados y devolverlo el mismo mes no es una relectura.
+const esLaMismaLectura = (fin, hoy) => fin.length >= 7 && hoy.startsWith(fin);
+
+/**
+ * Fecha de inicio que se propone al pasar un libro a «Leyendo ahora»: hoy. Si
+ * viene de Abandonados ya estaba empezado, así que solo se propone la que
+ * tuviera; y lo mismo si se acababa de pasar a Terminados.
+ * @param {object} libro Tal como está antes de moverlo.
+ * @param {string} [hoy]
+ * @return {string}
+ */
+export function propuestaAlEmpezar(libro, hoy = fechaLocal()) {
+    const actual = partesDeFecha(libro.fechaInicio) ? libro.fechaInicio : '';
+    const fin = partesDeFecha(libro.fechaFin) ? libro.fechaFin : '';
+    const seguia = libro.section === 'libros-abandonados' ||
+        (libro.section === 'libros-terminados' && esLaMismaLectura(fin, hoy));
+    return seguia ? actual : hoy;
+}
+
+/**
+ * Lo que hay que guardar para que el inicio de un libro sea el elegido.
+ * @param {object} libro Tal como está antes.
+ * @param {string} elegida Fecha, o '' si no tiene.
+ * @return {{fechaInicio: (string|null)}|object} Vacío si no cambia; null es
+ *   borrar el campo.
+ */
+export const cambioDeInicio = (libro, elegida) =>
+    (elegida === (libro.fechaInicio ?? '') ? {} : { fechaInicio: elegida || null });
 
 /**
  * Fecha que se propone al pasar un libro a Terminados. Desde «Leyendo ahora»
@@ -118,8 +167,7 @@ export function fechaCorta(fecha) {
 export function propuestaAlTerminar(libro, hoy = fechaLocal()) {
     const actual = partesDeFecha(libro.fechaFin) ? libro.fechaFin : '';
     if (libro.section !== 'leyendo-ahora') return actual;
-    // Sacarlo de Terminados y devolverlo el mismo mes no es una relectura.
-    return actual.length >= 7 && hoy.startsWith(actual) ? actual : hoy;
+    return esLaMismaLectura(actual, hoy) ? actual : hoy;
 }
 
 /**

@@ -3,13 +3,13 @@
 // que importamos son formatos DISTINTOS, y conviene que eso quede fijado por
 // una prueba en vez de por la memoria de quien lo escribió.
 
-import { fechaDeGoodreads, limpiarAnteriores, partesDeFecha } from './fecha-fin.js';
+import { enOrden, fechaDeGoodreads, limpiarAnteriores, partesDeFecha } from './fecha-fin.js';
 
 /** Cabeceras del CSV que exporta la app (en su orden). */
 export const COLUMNAS_EXPORTACION = [
     'Título', 'Autor', 'Estado', 'Páginas totales', 'Página actual',
     'Valoración', 'Género', 'Notas', 'Ritmo narrativo', 'Estados de ánimo',
-    'Portada', 'Enlace', 'Fecha de fin', 'Fechas anteriores',
+    'Portada', 'Enlace', 'Fecha de inicio', 'Fecha de fin', 'Fechas anteriores',
 ];
 
 /**
@@ -100,7 +100,11 @@ export function filaPropiaALibro(fila) {
     const animos = texto('Estados de ánimo', 400);
     // Las copias de antes de estas columnas no las traen, y Excel puede haber
     // cambiado su formato: lo que no se entienda se deja sin fecha.
+    const fechaInicio = texto('Fecha de inicio', 10);
     const fechaFin = texto('Fecha de fin', 10);
+    // Fuera de Terminados, la de fin es de una lectura anterior.
+    const inicioVale = partesDeFecha(fechaInicio) &&
+        (destino !== 'libros-terminados' || enOrden(fechaInicio, fechaFin));
     const anteriores = limpiarAnteriores(String(fila['Fechas anteriores'] ?? '').split(';').map((s) => s.trim()));
 
     return {
@@ -121,6 +125,7 @@ export function filaPropiaALibro(fila) {
             cover: texto('Portada', 1000),
             googleLink: texto('Enlace', 500),
             importedFrom: 'csv-propio',
+            ...(inicioVale ? { fechaInicio } : {}),
             ...(partesDeFecha(fechaFin) ? { fechaFin } : {}),
             ...(anteriores.length ? { fechasAnteriores: anteriores } : {}),
         },

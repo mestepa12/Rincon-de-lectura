@@ -284,6 +284,7 @@
                 <option value="lista-deseos">Lista de Deseos</option>
                 <option value="libros-abandonados">Libros Abandonados</option>
             </select>
+            <div id="add-inicio" hidden></div>
             <div id="add-fecha" hidden></div>
 
             <label for="book-genre">Género:</label>
@@ -350,6 +351,7 @@
                 </div>
 
                 <div id="detail-fecha-section" class="detail-fecha-section" hidden>
+                    <div id="detail-inicio"></div>
                     <div id="detail-fecha"></div>
                     <ul id="detail-fechas-anteriores" class="fechas-anteriores" hidden></ul>
                 </div>
@@ -438,6 +440,7 @@
                     <select id="move-book-select">
                         <option>Mover a otra sección...</option>
                     </select>
+                    <div id="mover-inicio" hidden></div>
                     <div id="mover-fecha" hidden></div>
                 </div>
 
@@ -500,7 +503,10 @@
             <img src="mascota_racha.webp" alt="Págino celebrando" class="finish-mascota" width="500" height="500" loading="lazy">
             <h2>¡Última página!</h2>
             <p id="finish-book-text">Has terminado el libro.</p>
-            <div id="finish-fecha"></div>
+            <div class="finish-fechas">
+                <div id="finish-inicio"></div>
+                <div id="finish-fecha"></div>
+            </div>
             <div class="finish-actions">
                 <button type="button" id="finish-confirm-btn" class="btn-finish-confirm">🏆 Mover a Terminados</button>
                 <button type="button" id="finish-cancel-btn" class="btn-finish-cancel">Todavía no</button>

@@ -1,18 +1,22 @@
-// Fecha de fin de un libro: una frase con su botón y, al pulsarlo, tres
+// Fechas de inicio y fin de un libro: una frase con su botón y, al pulsarlo, tres
 // desplegables. No es un <input type="date"> porque obliga a elegir un día, y
 // de un libro antiguo se suele recordar solo el año. Se usa en la ficha, al
 // moverlo a Terminados, en el aviso de última página y al añadir un libro.
 // Las fechas en sí están en fecha-fin.js.
 import { fechaLocal } from './fecha-local.js';
-import { MESES, PRIMER_ANIO, componerFecha, fraseLeido, partesDeFecha, topesDeFecha } from './fecha-fin.js';
+import { MESES, PRIMER_ANIO, componerFecha, enOrden, fraseEmpezado, fraseLeido, partesDeFecha, topesDeFecha } from './fecha-fin.js';
+
+const FIN = { nombre: 'Fecha de fin', pregunta: '¿Cuándo lo leíste?', frase: fraseLeido };
+const INICIO = { nombre: 'Fecha de inicio', pregunta: '¿Cuándo lo empezaste?', frase: fraseEmpezado };
 
 /**
  * Prepara un selector de fecha dentro de un contenedor vacío.
  * @param {HTMLElement} contenedor
  * @param {Function} [alCambiar] Recibe la fecha nueva, o '' si la quita.
+ * @param {{nombre: string, pregunta: string, frase: Function}} tipo INICIO o FIN.
  * @return {{poner: Function, leer: Function, bloquear: Function}}
  */
-export function montarSelectorFecha(contenedor, alCambiar = () => {}) {
+function montarSelectorFecha(contenedor, alCambiar, tipo) {
     let fecha = '';
     let bloqueado = false;
 
@@ -41,6 +45,8 @@ export function montarSelectorFecha(contenedor, alCambiar = () => {}) {
     const editor = crear('div', 'fecha-fin-editor', { hidden: true });
     editor.append(campos, atajos);
     contenedor.classList.add('fecha-fin');
+    contenedor.setAttribute('role', 'group');
+    contenedor.setAttribute('aria-label', tipo.nombre);
     contenedor.replaceChildren(fila, editor);
 
     const rellenar = (select, vacio, opciones, valor) => {
@@ -64,7 +70,7 @@ export function montarSelectorFecha(contenedor, alCambiar = () => {}) {
         dia.disabled = !p.mes;
 
         const abierto = !editor.hidden;
-        texto.textContent = fraseLeido(fecha) || '¿Cuándo lo leíste?';
+        texto.textContent = tipo.frase(fecha) || tipo.pregunta;
         boton.textContent = abierto ? 'Listo' : (fecha ? 'Cambiar' : 'Poner fecha');
         boton.setAttribute('aria-expanded', String(abierto));
         boton.hidden = bloqueado;
@@ -100,5 +106,58 @@ export function montarSelectorFecha(contenedor, alCambiar = () => {}) {
         leer: () => fecha,
         /** Solo lectura: la ficha de una amiga. */
         bloquear: (si) => { bloqueado = si; abrir(false); },
+    };
+}
+
+/**
+ * Prepara juntos el inicio y el fin de un libro. Mientras se contradigan lo
+ * dice y no avisa del cambio: así no se guarda un inicio posterior al fin,
+ * pero se pueden corregir las dos, una detrás de otra.
+ * @param {HTMLElement} cajaInicio
+ * @param {HTMLElement} cajaFin
+ * @param {Function} [alCambiar] Recibe solo lo que cambia, con '' en la que se
+ *   quita: {fechaInicio} , {fechaFin} o las dos.
+ * @return {{poner: Function, leer: Function, mostrar: Function, bloquear: Function, validas: Function}}
+ */
+export function montarFechas(cajaInicio, cajaFin, alCambiar = () => {}) {
+    const aviso = Object.assign(document.createElement('p'), { className: 'fecha-fin-aviso', hidden: true,
+        textContent: 'El inicio es posterior al fin. No se guardará hasta que corrijas una de las dos.' });
+    aviso.setAttribute('role', 'alert');
+    cajaFin.after(aviso);
+    let puestas = {};
+
+    const leer = () => ({ fechaInicio: inicio.leer(), fechaFin: fin.leer() });
+    // Si solo se ve una no hay nada que comparar: al releer, el fin guardado es
+    // el de la vez anterior.
+    const validas = () => cajaInicio.hidden || cajaFin.hidden || enOrden(inicio.leer(), fin.leer());
+    const revisar = () => { aviso.hidden = validas(); };
+    const cambio = () => {
+        revisar();
+        if (!validas()) return;
+        const ahora = leer();
+        const cambios = Object.fromEntries(Object.entries(ahora).filter(([campo, fecha]) => fecha !== puestas[campo]));
+        puestas = ahora;
+        if (Object.keys(cambios).length) alCambiar(cambios);
+    };
+    const inicio = montarSelectorFecha(cajaInicio, cambio, INICIO);
+    const fin = montarSelectorFecha(cajaFin, cambio, FIN);
+
+    return {
+        /** Pone las dos sin avisar y cierra los editores. */
+        poner: ({ fechaInicio, fechaFin }) => {
+            inicio.poner(fechaInicio);
+            fin.poner(fechaFin);
+            puestas = leer();
+            revisar();
+        },
+        leer,
+        mostrar: (conInicio, conFin) => {
+            cajaInicio.hidden = !conInicio;
+            cajaFin.hidden = !conFin;
+            revisar();
+        },
+        /** Solo lectura: la ficha de una amiga. */
+        bloquear: (si) => { inicio.bloquear(si); fin.bloquear(si); },
+        validas,
     };
 }
