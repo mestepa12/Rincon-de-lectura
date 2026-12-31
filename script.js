@@ -5841,6 +5841,20 @@ document.addEventListener('DOMContentLoaded', () => {
             addBookModal.close();
         });
         
+        // Título, autor y páginas son obligatorios y viven en un desplegable que
+        // nace cerrado. El navegador no puede señalar un campo que no se ve: no
+        // enviaba el formulario y tampoco decía nada. Ahora se abre y se lleva
+        // hasta el primero que falta. invalid no burbujea (por eso va en
+        // captura) y salta una vez por campo: solo se atiende el primero. El
+        // foco va a mano porque Safari no lo mueve a un campo recién abierto.
+        addBookForm.addEventListener('invalid', (e) => {
+            if (e.target !== addBookForm.querySelector('input:invalid, select:invalid')) return;
+            document.getElementById('manual-data-details').open = true;
+            setTimeout(() => e.target.focus());
+            if (e.target.id === 'title') {
+                notify('Falta el libro: búscalo y elige uno de los resultados, o escribe sus datos a mano.', 'warning');
+            }
+        }, true);
         addBookForm.addEventListener('submit', handleAddBook);
         toggleViewBtn.addEventListener('click', () => {
             const lista = mainContent.classList.toggle('list-view');
