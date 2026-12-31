@@ -38,10 +38,11 @@ export const adminAuth = authAdmin(admin);
 /**
  * Crea una usuaria en el emulador de Auth, con el correo ya verificado.
  * @param {string} email Correo (único en toda la ejecución).
+ * @param {{verificada?: boolean}} opciones false: aún sin confirmar.
  * @return {Promise<string>} Su uid.
  */
-export async function crearUsuaria(email) {
-  const usuaria = await adminAuth.createUser({ email, password: CLAVE, emailVerified: true });
+export async function crearUsuaria(email, { verificada = true } = {}) {
+  const usuaria = await adminAuth.createUser({ email, password: CLAVE, emailVerified: verificada });
   return usuaria.uid;
 }
 

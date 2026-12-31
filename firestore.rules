@@ -41,6 +41,14 @@ service cloud.firestore {
           && (!a.hasAny(['decosColocados'])|| !('decosColocados' in d)|| (d.decosColocados is map && d.decosColocados.size() <= 500));
     }
 
+    // Lo social pide el correo confirmado: sin él se puede usar la app, pero no
+    // escribir a otras personas. Las cuentas de Google ya vienen así. El token
+    // dura una hora: tras confirmar, la app lo renueva (correo-confirmado.js).
+    // Leer, borrar lo propio y seguir una lectura compartida no lo piden.
+    function correoConfirmado() {
+      return request.auth.token.email_verified == true;
+    }
+
     // Amistad en los dos sentidos: a en la lista de b y b en la de a. Una
     // sola lista no prueba nada cuando la escribe quien pide el permiso.
     function amistadMutua(a, b) {
@@ -174,6 +182,7 @@ service cloud.firestore {
 
       // Crear: solo con tu uid, esquema estricto, texto <= 500 caracteres
       allow create: if request.auth != null
+                    && correoConfirmado()
                     && request.resource.data.uid == request.auth.uid
                     && request.resource.data.keys().hasOnly(['bookSlug', 'uid', 'username', 'page', 'text', 'timestamp'])
                     && request.resource.data.bookSlug is string
@@ -190,6 +199,7 @@ service cloud.firestore {
 
       // Editar: solo el autor, sin tocar uid/bookSlug, texto válido
       allow update: if request.auth != null
+                    && correoConfirmado()
                     && resource.data.uid == request.auth.uid
                     && request.resource.data.uid == resource.data.uid
                     && request.resource.data.bookSlug == resource.data.bookSlug
@@ -230,6 +240,7 @@ service cloud.firestore {
       }
 
       allow create: if chatValido()
+                    && correoConfirmado()
                     && amistadMutua(request.resource.data.participants[0], request.resource.data.participants[1]);
       allow update: if chatValido();
 
@@ -243,6 +254,7 @@ service cloud.firestore {
         // (bastaba con añadirte a alguien para mandarle mensajes y avisos
         // push). Esquema estricto.
         allow create: if request.auth != null
+                      && correoConfirmado()
                       && request.auth.uid in chatId.split('_')
                       && request.resource.data.from == request.auth.uid
                       && request.resource.data.to in chatId.split('_')
@@ -291,6 +303,7 @@ service cloud.firestore {
       // manda un aviso push a la otra), y el ID debe ser coherente con
       // participants + bookSlug. Esquema cerrado.
       allow create: if request.auth != null
+                    && correoConfirmado()
                     && request.auth.uid in buddyId.split('_')
                     && request.resource.data.keys().hasOnly(['participants', 'bookSlug', 'title', 'totalPages', 'createdBy', 'progress', 'finished', 'usernames', 'updatedAt'])
                     && request.resource.data.participants is list
@@ -442,6 +455,7 @@ service cloud.firestore {
 
         // Crear/editar: solo el solicitante, con su propio uid y esquema fijo
         allow create, update: if request.auth != null
+                      && correoConfirmado()
                       && request.auth.uid == requesterId
                       && request.resource.data.keys().hasOnly(['fromUid', 'fromUsername', 'status', 'timestamp'])
                       && request.resource.data.fromUid == request.auth.uid
@@ -469,6 +483,7 @@ service cloud.firestore {
         // antes del batch, así que todavía cuenta (lo prueba
         // tests/emulador/amistad.test.mjs).
         allow create, update: if request.auth != null
+                      && correoConfirmado()
                       && (request.auth.uid == userId
                           || (request.auth.uid == friendId
                               && exists(/databases/$(database)/documents/users/$(friendId)/friend_requests/$(userId))))
@@ -482,7 +497,7 @@ service cloud.firestore {
       }
 
       // === D. DATOS PRIVADOS (solo la dueña) ===
-      // Hoy solo privado/notificaciones: los tokens de FCM de cada
+      // privado/notificaciones: los tokens de FCM de cada
       // navegador o dispositivo en que activó las notificaciones. Las
       // Functions los leen con el Admin SDK, que no pasa por estas reglas.
       match /privado/{docId} {
@@ -494,6 +509,14 @@ service cloud.firestore {
                       && request.resource.data.keys().hasOnly(['tokens'])
                       && request.resource.data.tokens is list
                       && request.resource.data.tokens.size() <= 20;
+
+        // privado/apertura: cuándo abrió la biblioteca por primera vez. Una
+        // sola escritura, con la hora del servidor; sin update no se retoca.
+        allow create: if request.auth != null
+                      && request.auth.uid == userId
+                      && docId == 'apertura'
+                      && request.resource.data.keys().hasOnly(['primera'])
+                      && request.resource.data.primera == request.time;
       }
 
       // === E. BINGO DE LECTURA (privado, solo la dueña) ===

@@ -46,8 +46,8 @@ Deja abierto `npm run dev:emu` y abre la URL que imprima Vite (suele ser
 | `ana@prueba.test` | `prueba1234` |
 | `bea@prueba.test` | `prueba1234` |
 
-Vienen con el email ya verificado (la app exige verificación para entrar a
-la biblioteca) y con libros repartidos entre las secciones.
+Vienen con el email ya verificado (la app lo exige para lo social: amistades,
+chat, Club y lecturas compartidas) y con libros repartidos entre las secciones.
 
 ### Datos: guardar y limpiar
 

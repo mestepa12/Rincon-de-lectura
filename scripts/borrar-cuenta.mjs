@@ -245,7 +245,7 @@ const ETIQUETAS = {
   lecturasCompartidas: 'lecturas compartidas (se borran enteras)',
   mensajesSuyos: 'mensajes que envió en chats',
   perfil: 'perfil (users/{uid})',
-  privado: 'documentos privados (tokens de avisos)',
+  privado: 'documentos privados (tokens de avisos y primera apertura)',
   sesiones: 'sesiones de lectura',
   bingo: 'progreso del bingo de lectura',
   susAmigos: 'su lista de amigos',

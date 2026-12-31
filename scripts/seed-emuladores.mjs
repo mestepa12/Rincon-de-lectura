@@ -116,7 +116,7 @@ function escribir(ruta, datos) {
 
 /**
  * Crea un usuario en el emulador de Auth y lo deja con el email
- * verificado (la app exige verificación para entrar a la biblioteca).
+ * verificado (la app lo exige para lo social).
  * @param {string} email Correo.
  * @param {string} password Contraseña.
  * @return {Promise<string>} UID del usuario creado.

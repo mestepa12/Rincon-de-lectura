@@ -20,6 +20,7 @@ import { app, auth, db } from "./firebase-init.js";
 import { perfilCompleto } from "./perfil.js";
 import { altaConCorreo, unoALaVez } from "./registro.js";
 import { enviarAlta, recordarOrigenDesdeReferrer } from "./analitica.js";
+import { CORREO_SIN_ENVIAR, enviarConfirmacion } from "./correo-confirmado.js";
 
 // 1. LIMPIEZA DE CREDENCIALES ANTIGUAS
 // Versiones anteriores guardaban email y contraseña en texto plano en
@@ -46,8 +47,11 @@ const mensajeDeErrorAuth = (code) => {
     switch (code) {
         // Login
         case 'auth/user-not-found': return 'No existe ninguna cuenta con este correo. ¿Quieres crear una?';
-        case 'auth/wrong-password': return 'La contraseña no es correcta. Puedes restablecerla en "¿Has olvidado tu contraseña?".';
-        case 'auth/invalid-credential': return 'Correo o contraseña incorrectos.';
+        case 'auth/wrong-password': return 'La contraseña no es correcta. Puedes restablecerla en "¿Has olvidado tu contraseña?". Si alguna vez entraste con Google, usa ese botón.';
+        // Entrar con Google sobre una cuenta sin confirmar le quita la
+        // contraseña: es la misma cuenta, pero ya solo se entra con Google.
+        case 'auth/invalid-credential': return 'Correo o contraseña incorrectos. Si alguna vez entraste con Google, usa ese botón.';
+        case 'auth/account-exists-with-different-credential': return 'Ya tienes una cuenta con este correo. Entra con tu correo y tu contraseña.';
         case 'auth/invalid-email': return 'El formato del correo no es válido.';
         case 'auth/user-disabled': return 'Esta cuenta está deshabilitada. Contacta con soporte.';
         case 'auth/too-many-requests': return 'Demasiados intentos fallidos. Espera unos minutos o restablece tu contraseña.';
@@ -89,9 +93,9 @@ const iniciarAuth = () => {
     const regConfirmInput = document.getElementById('register-password-confirm'); 
     const regConfirmToggleBtn = document.getElementById('toggle-register-password-confirm'); 
     
-    const divAviso = document.getElementById('msg-verificacion');
-    const btnReenviar = document.getElementById('btn-reenviar-correo');
-    const textoEstado = document.getElementById('estado-envio');
+    // Mientras se crea una cuenta con correo, la sesión ya existe pero el
+    // perfil aún no: el detector de abajo no puede sacarla de la página.
+    let altaEnCurso = false;
 
     // De qué página se viene, para el origin_page del sign_up
     if (loginForm || registerForm) recordarOrigenDesdeReferrer();
@@ -139,7 +143,9 @@ const iniciarAuth = () => {
                 console.error("Error Google:", err.code);
                 // Cerrar la ventana de Google a propósito no es un error
                 if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') return;
-                if (loginError) loginError.textContent = mensajeDeErrorAuth(err.code);
+                // El botón también está en el registro, que tiene su propio hueco.
+                const hueco = loginError || document.getElementById('register-error');
+                if (hueco) hueco.textContent = mensajeDeErrorAuth(err.code);
             });
         });
     }
@@ -153,16 +159,12 @@ const iniciarAuth = () => {
 
             setPersistence(auth, browserLocalPersistence)
                 .then(() => signInWithEmailAndPassword(auth, email, pass))
-                .then(userCred => {
-                    if (userCred.user.emailVerified) {
-                        // Solo un flag de UI para redirigir rápido; la sesión
-                        // real la gestiona Firebase Auth. NUNCA guardar
-                        // credenciales en localStorage.
-                        localStorage.setItem('rincon_logged_in', '1');
-                        window.location.href = destinoTrasAuth();
-                    } else {
-                        loginError.textContent = 'Verifica tu correo antes de entrar.';
-                    }
+                .then(() => {
+                    // Solo un flag de UI para redirigir rápido; la sesión
+                    // real la gestiona Firebase Auth. NUNCA guardar
+                    // credenciales en localStorage.
+                    localStorage.setItem('rincon_logged_in', '1');
+                    window.location.href = destinoTrasAuth();
                 })
                 .catch(err => {
                     console.error('Login error code:', err.code);
@@ -176,7 +178,10 @@ const iniciarAuth = () => {
     // checks van sin extensión.
     onAuthStateChanged(auth, (user) => {
         const path = window.location.pathname;
-        if (user && user.emailVerified) {
+        if (altaEnCurso) return;
+        // Con el correo confirmado o sin él: lo que falta por confirmar lo
+        // dice la tira de la biblioteca (tira-correo.js).
+        if (user) {
             // Auto-reparar el flag de redirección rápida: las sesiones
             // iniciadas antes de que existiera no lo tienen y sin él cada
             // apertura de la PWA aterriza en la landing.
@@ -184,66 +189,20 @@ const iniciarAuth = () => {
             if (path === '/' || path.includes('index') || path.includes('login') || path.includes('register')) {
                 window.location.href = destinoTrasAuth();
             }
-        } else if (user && !user.emailVerified) {
-            // Sin verificar no hay biblioteca: de vuelta al login con el banner
-            if (path.includes('biblioteca')) {
-                window.location.href = 'login.html';
-                return;
-            }
-            if (divAviso) {
-                divAviso.style.display = 'block';
-                const emailSpan = document.getElementById('verif-email');
-                const emailWrap = document.getElementById('verif-email-wrap');
-                if (emailSpan && user.email) {
-                    emailSpan.textContent = user.email;
-                    if (emailWrap) emailWrap.style.display = 'inline';
-                }
-                // Recién llegado del registro: tono de éxito en el titular
-                if (sessionStorage.getItem('registro_recien_creado')) {
-                    sessionStorage.removeItem('registro_recien_creado');
-                    const titulo = document.getElementById('verif-titulo');
-                    if (titulo) titulo.textContent = '✅ ¡Cuenta creada! Solo falta confirmar tu correo.';
-                }
-                // Facilitar el reintento de login tras verificar
-                if (emailInput && !emailInput.value && user.email) emailInput.value = user.email;
-            }
         } else {
             // Sesión muerta con el flag puesto = bucle de redirecciones
             // index ↔ biblioteca. Limpiarlo antes de mandar a la landing.
             localStorage.removeItem('rincon_logged_in');
-            if (divAviso) divAviso.style.display = 'none';
             if (path.includes('biblioteca')) {
                 window.location.href = 'index.html';
             }
+            // Abrió el enlace del correo donde no tiene la sesión (otro
+            // navegador u otro dispositivo): ver enlaceDeVuelta().
+            const confirmado = document.getElementById('correo-confirmado');
+            if (confirmado && new URLSearchParams(window.location.search).get('correo') === 'confirmado') confirmado.hidden = false;
         }
     });
 
-    // --- REENVIAR CORREO ---
-    if (btnReenviar) {
-        let reenvioBloqueadoHasta = 0; // cooldown para no chocar con el rate limit de Firebase
-        btnReenviar.addEventListener('click', async (e) => {
-            e.preventDefault();
-            if (!auth.currentUser) return;
-            if (Date.now() < reenvioBloqueadoHasta) {
-                textoEstado.innerText = "⏳ Espera un momento antes de volver a reenviar.";
-                textoEstado.style.display = "block";
-                return;
-            }
-            try {
-                await sendEmailVerification(auth.currentUser);
-                reenvioBloqueadoHasta = Date.now() + 60000;
-                textoEstado.innerText = `✅ Correo reenviado a ${auth.currentUser.email}. Si no llega, mira en spam.`;
-                textoEstado.style.display = "block";
-            } catch (err) {
-                reenvioBloqueadoHasta = Date.now() + 60000;
-                textoEstado.innerText = err.code === 'auth/too-many-requests'
-                    ? "❌ Demasiados reenvíos seguidos. Espera unos minutos."
-                    : "❌ No se pudo reenviar. Inténtalo de nuevo en un rato.";
-                textoEstado.style.display = "block";
-            }
-        });
-    }
- 
     // --- REGISTRO ---
     // La lógica del alta está en registro.js; aquí solo lo que toca la página.
     if (registerForm) {
@@ -276,6 +235,7 @@ const iniciarAuth = () => {
 
             registerError.textContent = '';
             if (registerBtn) registerBtn.disabled = true;
+            altaEnCurso = true;
 
             let userCred;
             const r = await altaConCorreo({ username: usernameInputVal }, {
@@ -297,11 +257,13 @@ const iniciarAuth = () => {
                     return lote.commit();
                 },
                 medirAlta: () => enviarAlta('email'),
-                enviarVerificacion: () => sendEmailVerification(userCred.user),
+                enviarVerificacion: () => enviarConfirmacion(
+                    (ajustes) => sendEmailVerification(userCred.user, ajustes), window.location.origin),
             });
 
             if (r.estado === 'nombre-ocupado' || r.estado === 'sin-cuenta') {
                 // No se ha creado nada: se puede corregir y volver a enviar.
+                altaEnCurso = false;
                 registerError.textContent = r.estado === 'nombre-ocupado'
                     ? 'Este nombre de usuario ya está en uso. Por favor, elige otro.'
                     : mensajeDeErrorAuth(r.error?.code);
@@ -311,9 +273,7 @@ const iniciarAuth = () => {
             }
 
             // La cuenta existe: pase lo que pase, el botón NO se reactiva.
-            // La sesión se queda iniciada a propósito: sin verificar no se
-            // puede entrar a la biblioteca, y así el banner de login puede
-            // mostrar el correo y reenviar el enlace sin volver a loguear.
+            // La sesión ya está iniciada: entra directa, sin esperar al correo.
             limpiarCredencialesAntiguas();
 
             if (r.estado === 'sin-perfil') {
@@ -325,17 +285,15 @@ const iniciarAuth = () => {
                 return;
             }
 
-            // 'completa' o 'sin-verificacion': en el login le espera el aviso,
-            // con el botón para reenviar el correo si no salió.
-            if (r.estado === 'sin-verificacion') console.error("Registro sin correo de verificación:", r.error?.code);
-            // Desde el muro del test: directo al resultado (la sesión queda
-            // iniciada); el aviso de verificación le esperará en el login.
-            if (sessionStorage.getItem('quiz_retorno')) {
-                window.location.href = 'quiz.html';
-                return;
+            // 'completa' o 'sin-verificacion': a la biblioteca (o al resultado
+            // del test, si venía de su muro). La tira de allí pide confirmar
+            // el correo y dice la verdad si no llegó a salir.
+            if (r.estado === 'sin-verificacion') {
+                console.error("Registro sin correo de verificación:", r.error?.code);
+                sessionStorage.setItem(CORREO_SIN_ENVIAR, '1');
             }
-            sessionStorage.setItem('registro_recien_creado', '1');
-            window.location.href = 'login.html';
+            localStorage.setItem('rincon_logged_in', '1');
+            window.location.href = destinoTrasAuth();
         });
         registerForm.addEventListener('submit', (e) => {
             // Fuera de la guarda: el envío que se ignora tampoco puede seguir

@@ -47,6 +47,7 @@
     <div class="login-container">
          <a href="index.html" class="back-to-demo">← Volver</a>
         <h1>Mi Rincón de Lectura</h1>
+        <p id="correo-confirmado" class="correo-confirmado" role="status" hidden>✅ Correo confirmado. Puedes cerrar esta página y seguir donde estabas, o entrar también aquí.</p>
         <form id="login-form">
             <label for="email">Correo Electrónico</label>
             <input type="email" id="email" required>
@@ -64,16 +65,6 @@
             </div>
             <button type="submit" class="btn-primary">Entrar</button>
             <p id="login-error" class="error-message"></p>
-
-            <div id="msg-verificacion" style="display: none; margin-top: 15px; padding: 14px; border: 2px solid var(--accent-color-interactive, #9B3B3B); border-radius: 8px; background-color: #fdf6f0; font-size: 14px; line-height: 1.5;">
-                <p style="margin: 0 0 6px; font-weight: bold;" id="verif-titulo">📬 Confirma tu correo para activar la cuenta.</p>
-                <p style="margin: 0 0 10px;">
-                    Te hemos enviado un enlace de verificación<span id="verif-email-wrap" style="display:none;"> a <b id="verif-email"></b></span>.
-                    Si no aparece en unos minutos, <b>revisa la carpeta de spam</b> o "correo no deseado".
-                </p>
-                <a href="#" id="btn-reenviar-correo" style="font-weight: bold;">Reenviar el correo de verificación</a>
-                <p id="estado-envio" style="margin-top: 6px; font-size: 12px; display: none;"></p>
-                </div>
 
         </form>
 
