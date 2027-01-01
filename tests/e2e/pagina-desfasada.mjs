@@ -20,7 +20,7 @@ import { mkdirSync } from 'node:fs';
 const require = createRequire(new URL('../../package.json', import.meta.url));
 const { chromium } = require('@playwright/test');
 
-const APP = 'http://localhost:5173';
+const APP = process.env.RINCON_APP || 'http://localhost:5173';
 const CUENTA = { email: 'ana@prueba.test', password: 'prueba1234' };
 const PROYECTO = 'mi-rincon-de-lectura';
 const FIRESTORE = 'http://127.0.0.1:8080';

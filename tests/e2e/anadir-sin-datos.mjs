@@ -73,6 +73,7 @@ try {
     await page.waitForFunction(() => !document.getElementById('add-book-modal').open).catch(() => {});
     const docs = await guardados();
     comprobar(docs.length === 1, 'con todo puesto, se añade');
+    comprobar(await page.locator('dialog.app-dialog[open]', { hasText: '¿Por qué página vas?' }).waitFor().then(() => true, () => false), 'y pregunta por qué página va');
     for (const d of docs) await fetch(`http://127.0.0.1:8080/v1/${d.name}`, { method: 'DELETE', headers: COMO_DUENO });
 } catch (e) {
     comprobar(false, e.message.split('\n').slice(0, 3).join(' '));

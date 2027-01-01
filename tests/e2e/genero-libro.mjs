@@ -122,6 +122,7 @@ comprobar(await elegido(page, 'book-genre') === 'Ficción', `Google dice «Ficti
 comprobar(await page.locator('#book-genre option').count() === 56, 'y siguen estando todas las opciones');
 await page.click('#add-book-form button[type=submit]');
 comprobar(await seCierra(page, 'add-book-modal'), 'se añade');
+await page.getByRole('button', { name: 'Ahora no' }).click(); // ¿por qué página vas?
 let [doc] = await porTitulo(`${MARCA} fiction`);
 comprobar(valor(doc?.fields, 'genre') === 'Ficción', 'guardado como Ficción');
 
@@ -137,6 +138,7 @@ comprobar((await porTitulo(`${MARCA} raro`)).length === 0, 'no se ha guardado na
 await page.fill('#book-genre-otro', 'Romantasy');
 await page.click('#add-book-form button[type=submit]');
 await seCierra(page, 'add-book-modal');
+await page.getByRole('button', { name: 'Ahora no' }).click();
 [doc] = await porTitulo(`${MARCA} raro`);
 comprobar(valor(doc?.fields, 'genre') === 'Romantasy', 'guarda el género escrito');
 await abrirAnadir(page);
