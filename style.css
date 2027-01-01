@@ -3345,6 +3345,9 @@ button.quiz-repetir { background: none; border: none; padding: 0; cursor: pointe
     border-color: var(--accent-color-interactive);
 }
 
+.app-dialog-error { margin: -0.75rem 0 1rem; font-size: 0.9rem; font-weight: 700; }
+.app-dialog-error:empty { display: none; }
+
 .app-dialog-actions { display: flex; flex-direction: column; gap: 0.6rem; }
 
 /* --- Años de lectura (pantalla-anios.js) ------------------------------ */

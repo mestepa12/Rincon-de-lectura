@@ -79,13 +79,14 @@ import {
     evaluarCierre, minutosValidos, clasificarFalloGuardado, duracionEnTexto,
 } from './sesion-lectura.js';
 import {
-    decidirPaginaAlGuardar, resolverRetroceso, decidirRefrescoCampo, paginaInicialFinSesion,
+    decidirPaginaAlGuardar, resolverRetroceso, decidirRefrescoCampo, paginaInicialFinSesion, leerPagina,
 } from './pagina-ficha.js';
 import { enviarEvento } from './analitica.js';
 import { mostrarAvisoEncuesta } from './aviso-encuesta.js'; // TEMPORAL: encuesta
 import { iniciarBingo, bingoEnVistaDeAmiga } from './bingo.js';
 import { iniciarCorreoConfirmado } from './tira-correo.js';
 import { marcarPrimeraApertura } from './primera-apertura.js';
+import { montarBibliotecaVacia, PARA_QUE_SIRVE } from './biblioteca-vacia.js';
 
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -181,8 +182,6 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
         runApp(user);
-        // Con la tira del correo a la vista, la encuesta espera: de una en una.
-        if (user.emailVerified) mostrarAvisoEncuesta(); // TEMPORAL: encuesta (ver aviso-encuesta.js)
     });
         // --- FUNCIÓN DE MIGRACIÓN (SOLO PARA TRASPASAR DATOS) ---
 /*    async function migrarLibrosAntiguos(user) {
@@ -325,6 +324,11 @@ document.addEventListener('DOMContentLoaded', () => {
         let librosCargados = false;
         // La biblioteca propia se ha visto vacía en esta sesión (add_first_book)
         let bibliotecaVistaVacia = false;
+
+        // La biblioteca que se está mirando no tiene ningún libro, y lo ha dicho
+        // el servidor: mientras cargan, o sin red, no se sabe.
+        let sinLibros = false;
+        let encuestaMirada = false;
 
         // Libros guardados cuando Google Books aún servía zoom=0 llevan esa
         // URL en Firestore; ese zoom ya solo devuelve un placeholder, así que
@@ -1068,6 +1072,121 @@ document.addEventListener('DOMContentLoaded', () => {
             ponerPortada,
         });
 
+        // === BIBLIOTECA SIN LIBROS (biblioteca-vacia.js) ===
+
+        /** ¿Por qué página vas? Devuelve el número, o null si no lo dice. */
+        const preguntarPagina = async (book) => {
+            const total = book.totalPages || 0;
+            const texto = await promptDialog({
+                title: '¿Por qué página vas?',
+                message: book.title + (total ? `\n${total} páginas` : ''),
+                inputMode: 'numeric',
+                confirmText: 'Guardar',
+                cancelText: 'Ahora no',
+                validar: (t) => leerPagina(t, total).error || '',
+            });
+            return texto === null ? null : leerPagina(texto, total).pagina;
+        };
+
+        /** Por dónde va un libro recién añadido. No son páginas leídas hoy: ni racha ni objetivos. */
+        const preguntarPaginaInicial = async (ref, book) => {
+            const pagina = await preguntarPagina(book);
+            if (!pagina) return;
+            try {
+                await updateDoc(ref, { currentPage: pagina });
+                if (pagina !== book.totalPages) return;
+                const guardado = booksData.find(b => b.id === ref.id);
+                if (guardado && await promptFinishBook(guardado)) return;
+            } catch (error) {
+                console.error('Error al guardar la página inicial:', error);
+                notify('El libro está añadido, pero no se pudo guardar la página.', 'warning');
+            }
+        };
+
+        /** Un resultado del buscador, tal cual, a mi biblioteca. */
+        const anadirDelBuscador = (libro, section) => {
+            const hasta = (texto, n) => String(texto || '').slice(0, n);
+            const cabe = (url, n) => (url && url.length <= n ? url : ''); // una dirección cortada no sirve
+            const book = {
+                userId: user.uid,
+                title: hasta(libro.title, 300),
+                author: hasta(libro.author, 200),
+                cover: cabe(libro.cover, 1000),
+                section,
+                totalPages: libro.totalPages || 0,
+                currentPage: 0,
+                notes: '',
+                rating: 0,
+                googleLink: cabe(libro.link, 500),
+                genre: generoDesdeCategoria(libro.genre),
+                ritmoNarrativo: '',
+                estadosDeAnimo: [],
+            };
+            const ref = doc(collection(db, 'books'));
+            // Sin esperar: la pregunta sale en el mismo toque (si no, en iPhone no
+            // se abre el teclado) y Firestore guarda las dos cosas en orden.
+            setDoc(ref, book).catch((error) => {
+                console.error('Error al añadir libro:', error);
+                notify('No se pudo añadir el libro. Vuelve a intentarlo.', 'error');
+            });
+            if (section === 'leyendo-ahora') preguntarPaginaInicial(ref, book);
+            else notify(`«${book.title}» ya está en ${SECTIONS[section]}.`, 'success');
+        };
+
+        const vacia = montarBibliotecaVacia({
+            contenedor: document.getElementById('biblioteca-vacia'),
+            buscar: buscarLibroPorTitulo,
+            anadir: anadirDelBuscador,
+            aMano: (titulo, section) => {
+                document.getElementById('title').value = titulo;
+                seccionAlAnadir.value = section;
+                seccionAlAnadir.dispatchEvent(new Event('change'));
+                document.getElementById('manual-data-details').open = true;
+                addBookModal.showModal();
+            },
+            importar: () => document.getElementById('import-goodreads-btn').click(),
+            ponerPortada,
+        });
+
+        /**
+         * ¿Está vacía de verdad? Si lo dice la copia de este navegador puede ser
+         * vieja, y cuando el servidor lo confirma ese listener no vuelve a avisar
+         * (nada ha cambiado). Se escucha aparte, con los metadatos, hasta que
+         * conteste él: con mala conexión puede tardar.
+         */
+        let dejarDeMirar = null;
+        const mirarSiVacia = (snapshot, consulta) => {
+            dejarDeMirar?.();
+            dejarDeMirar = null;
+            sinLibros = snapshot.empty && !snapshot.metadata.fromCache;
+            if (!snapshot.empty || sinLibros) return;
+            dejarDeMirar = onSnapshot(query(consulta, limit(1)), { includeMetadataChanges: true }, (s) => {
+                if (s.metadata.fromCache) return;
+                dejarDeMirar?.();
+                dejarDeMirar = null;
+                if (!s.empty) return; // los libros llegarán por su listener
+                sinLibros = true;
+                renderBooks();
+            }, () => { /* sin permiso o sin red: se queda como está */ });
+        };
+
+        /** El bloque de la biblioteca sin libros, o una línea en cada sección vacía. */
+        const pintarVacias = (enEstanteria) => {
+            const nada = sinLibros && booksData.length === 0;
+            document.body.classList.toggle('sin-libros', nada);
+            if (!nada) vacia.ocultar();
+            else if (viewingFriendLibrary) vacia.mostrarAmiga(currentFriendName);
+            else { vacia.mostrar(); document.body.classList.add('estreno'); }
+
+            if (!booksData.length || viewingFriendLibrary || enEstanteria) return;
+            document.querySelectorAll('.books-container:empty').forEach((c) => {
+                const p = document.createElement('p');
+                p.className = 'seccion-vacia';
+                p.textContent = PARA_QUE_SIRVE[c.dataset.section] || '';
+                c.append(p);
+            });
+        };
+
         const renderBooks = () => {
             pantallaAnios.actualizar();
             const enEstanteria = document.body.classList.contains('vista-estanteria');
@@ -1112,6 +1231,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 });
             }
+            pintarVacias(enEstanteria);
             const decorarBtn = document.getElementById('decorar-btn');
             if (decorarBtn) decorarBtn.style.display = (enEstanteria && !viewingFriendLibrary) ? '' : 'none';
         };
@@ -2782,6 +2902,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const q = query(collection(db, 'books'), where("userId", "==", friendUid));
             onSnapshot(q, (snapshot) => {
                 librosCargados = false;  // booksData pasa a ser la del amigo
+                mirarSiVacia(snapshot, q);
                 booksData = [];
                 snapshot.forEach(doc => { booksData.push(normalizarCover({ id: doc.id, ...doc.data() })); });
                 booksData.sort((a, b) => a.title.localeCompare(b.title));
@@ -5495,6 +5616,13 @@ document.addEventListener('DOMContentLoaded', () => {
             bingoEnVistaDeAmiga(false);
             booksData = [];
             if (snapshot.empty) bibliotecaVistaVacia = true; // ver medirPrimerLibro
+            mirarSiVacia(snapshot, qMyBooks);
+            // TEMPORAL: encuesta (ver aviso-encuesta.js). No el día que estrena la
+            // biblioteca, ni con la tira del correo a la vista.
+            if (!snapshot.empty && user.emailVerified && !encuestaMirada && !document.body.classList.contains('estreno')) {
+                encuestaMirada = true;
+                mostrarAvisoEncuesta();
+            }
 
             snapshot.forEach(docSnap => {
                 const book = normalizarCover({ id: docSnap.id, ...docSnap.data() });

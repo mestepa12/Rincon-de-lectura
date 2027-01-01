@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 
 import {
     campoTocado, decidirPaginaAlGuardar, resolverRetroceso,
-    decidirRefrescoCampo, paginaInicialFinSesion,
+    decidirRefrescoCampo, paginaInicialFinSesion, leerPagina,
 } from '../pagina-ficha.js';
 
 // ---------------------------------------------------------------------------
@@ -157,4 +157,14 @@ test('script.js solo escribe el campo de página a través de fijarCampoPagina',
     // aparece otra, paginaAlAbrir se queda desfasada y vuelve el fallo.
     assert.equal(escrituras.length, 1, `asignaciones directas al campo: ${escrituras.length}`);
     assert.match(fuente, /const fijarCampoPagina = \(pagina\) => \{\s*paginaAlAbrir = pagina \|\| 0;\s*currentPageInput\.value = paginaAlAbrir;/);
+});
+
+test('la página que se pregunta: un número que quepa en el libro', () => {
+    assert.deepEqual(leerPagina(' 120 ', 300), { pagina: 120 });
+    assert.deepEqual(leerPagina('300', 300), { pagina: 300 });
+    assert.deepEqual(leerPagina('0', 300), { pagina: 0 });
+    assert.deepEqual(leerPagina('999'), { pagina: 999 }, 'sin total no hay tope');
+    assert.match(leerPagina('301', 300).error, /300/);
+    for (const t of ['', '  ', 'doce', '-3', '12,5', '1e3']) assert.match(leerPagina(t, 300).error, /número/, t);
+    assert.ok(leerPagina('100001').error, 'las reglas no pasan de 100.000');
 });

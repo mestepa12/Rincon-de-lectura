@@ -129,7 +129,9 @@ export function confirmDialog({ title = '¿Seguro?', message = '', confirmText =
 }
 
 // Sustituto de prompt(): resuelve el texto introducido, o null si se cancela.
-export function promptDialog({ title = '', message = '', value = '', placeholder = '', confirmText = 'Aceptar', cancelText = 'Cancelar' } = {}) {
+// inputMode elige el teclado del móvil. validar(texto) devuelve el error que hay
+// que enseñar, o '' si vale; con error no se cierra.
+export function promptDialog({ title = '', message = '', value = '', placeholder = '', confirmText = 'Aceptar', cancelText = 'Cancelar', inputMode = 'text', validar = () => '' } = {}) {
     return new Promise((resolve) => {
         const { dialog, actions } = buildDialog({ title, message, danger: false });
 
@@ -138,14 +140,26 @@ export function promptDialog({ title = '', message = '', value = '', placeholder
         input.className = 'app-dialog-input';
         input.value = value;
         input.placeholder = placeholder;
+        input.inputMode = inputMode;
+        input.setAttribute('aria-label', title);
+        const error = document.createElement('p');
+        error.className = 'app-dialog-error';
+        error.setAttribute('role', 'alert');
         dialog.insertBefore(input, actions);
+        dialog.insertBefore(error, actions);
 
         const confirmBtn = makeButton(confirmText, 'app-dialog-confirm');
         const cancelBtn = makeButton(cancelText, 'app-dialog-cancel');
         actions.append(confirmBtn, cancelBtn);
 
         let result = null;
-        const accept = () => { result = input.value; dialog.close(); };
+        const accept = () => {
+            const mal = validar(input.value);
+            error.textContent = mal;
+            if (mal) { input.focus(); input.select(); return; }
+            result = input.value;
+            dialog.close();
+        };
         confirmBtn.addEventListener('click', accept);
         cancelBtn.addEventListener('click', () => dialog.close());
         input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); accept(); } });

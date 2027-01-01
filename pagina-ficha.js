@@ -29,6 +29,21 @@ function leerCampo(valor) {
 }
 
 /**
+ * Página escrita al preguntar «¿por qué página vas?».
+ * @param {string} texto Lo escrito.
+ * @param {number} [totalPaginas] Total del libro; 0 si no se sabe.
+ * @return {{pagina: number}|{error: string}}
+ */
+export function leerPagina(texto, totalPaginas = 0) {
+    const limpio = String(texto).trim();
+    if (!/^\d{1,6}$/.test(limpio)) return { error: 'Escribe solo el número de la página.' };
+    const pagina = Number(limpio);
+    if (totalPaginas > 0 && pagina > totalPaginas) return { error: `Este libro tiene ${totalPaginas} páginas.` };
+    if (pagina > 100000) return { error: 'Esa página es demasiado alta.' };
+    return { pagina };
+}
+
+/**
  * Si la usuaria ha tocado el campo de página desde que se rellenó.
  * Un campo vacío o ilegible cuenta como no tocado: no hay nada que escribir.
  * @param {*} valorCampo Valor del input.
