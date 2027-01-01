@@ -210,6 +210,17 @@ const casos = {
         comprobar((await libros(uid)).length === 1, 'va a la biblioteca sin duplicarlo');
         comprobar(await page.getByText('ya está en Próximas Lecturas').count() === 0, 'ni decir que lo ha guardado');
     },
+    'No se sabe si lo tiene': async () => {
+        const { email, uid } = await cuenta('cuelga');
+        const page = await entrar(await contexto(), email);
+        await page.locator('#biblioteca-vacia').waitFor();
+        // La consulta de sus libros no contesta nunca; lo demás, sí.
+        await page.route(/Listen\/channel/, (r) => (/structuredQuery/.test(decodeURIComponent(r.request().postData() || '')) ? null : r.continue()));
+        await hacerTest(page);
+        await guardar(page).click();
+        comprobar(await espera(page.waitForURL(/biblioteca/, { waitUntil: 'commit', timeout: 15000 })), 'no se queda en «Guardando…»');
+        comprobar(await cuando(async () => (await libros(uid)).length === 1), 'y se guarda');
+    },
     'No se puede guardar': async () => {
         const { email, uid } = await cuenta('falla');
         const page = await entrar(await contexto(), email);
