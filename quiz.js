@@ -269,6 +269,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const irEnlace = document.getElementById('ir-biblioteca');
     const guardarEstado = document.getElementById('guardar-estado');
     const ESPERA_GUARDAR_MS = 8000;
+    const ESPERA_SABER_MS = 4000;
     let oferta = null; // { libro, tengo: promesa de { libros, seguro } con los que ya tiene }
 
     /** Un solo botón principal: guardar el libro o, si no hay nada que guardar, ir. */
@@ -304,7 +305,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         guardarBtn.textContent = 'Guardando…';
         guardarEstado.textContent = '';
         try {
-            const { libros, seguro } = await tengo;
+            // Si no se sabe a tiempo, se guarda: mejor un repetido que no poder.
+            const { libros, seguro } = await Promise.race([tengo,
+                new Promise((r) => setTimeout(r, ESPERA_SABER_MS, { libros: [], seguro: false }))]);
             if (!yaLoTiene(libro, libros)) {
                 const guardado = setDoc(doc(collection(db, 'books')), {
                     userId: auth.currentUser.uid,
