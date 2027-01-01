@@ -1106,6 +1106,9 @@ form input:focus, form select:focus { outline: none; border-color: var(--accent-
 
 #login-form, #register-form, #onboarding-form { display: flex; flex-direction: column; gap: 1rem; }
 #login-form button, #register-form button, #onboarding-form button { margin-top: 1rem; padding: 0.75rem; font-weight: bold; border: none; border-radius: 5px; cursor: pointer; }
+/* Sin esto salían con el gris del navegador y parecían desactivados. */
+#login-form .btn-primary, #register-form .btn-primary, #onboarding-form .btn-primary { background-color: var(--accent-color-interactive); color: var(--on-interactive); font-family: inherit; font-size: 1rem; }
+#login-form .btn-primary:disabled, #register-form .btn-primary:disabled, #onboarding-form .btn-primary:disabled { opacity: 0.6; cursor: progress; }
 .correo-confirmado { margin: 0 0 1.5rem; padding: 0.75rem 1rem; border: 1px solid #2F7D4F; border-radius: 8px; color: var(--text-color); font-size: 0.95rem; line-height: 1.45; text-align: left; }
 .correo-confirmado[hidden] { display: none; }
 .error-message { color: #E53E3E; text-align: center; margin-top: 1rem; min-height: 1.2em; }
