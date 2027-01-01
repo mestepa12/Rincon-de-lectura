@@ -2410,8 +2410,12 @@ button.quiz-repetir { background: none; border: none; padding: 0; cursor: pointe
 .rc-libro-label { font-family: 'Lato', sans-serif; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.18em; text-indent: 0.18em; opacity: 0.65; margin: 0 0 0.3rem; }
 .rc-libro-titulo { font-family: var(--font-title); font-size: 1rem; font-weight: 700; margin: 0; }
 .rc-footer { font-family: 'Lato', sans-serif; font-size: 0.66rem; letter-spacing: 0.12em; opacity: 0.6; margin: 0; }
-.resultado-share { display: flex; flex-direction: column; gap: 0.7rem; max-width: 340px; margin: 0 auto; }
-.resultado-share .cta-btn { width: 100%; box-sizing: border-box; text-align: center; }
+.resultado-botones { display: flex; flex-direction: column; gap: 0.7rem; max-width: 340px; margin: 0 auto; }
+.resultado-botones .cta-btn { width: 100%; max-width: none; box-sizing: border-box; padding-inline: 0.8rem; text-align: center; font-family: inherit; font-size: 1rem; }
+.resultado-botones .cta-primary { border: 2px solid transparent; }
+.resultado-botones .cta-btn[hidden] { display: none; }
+.resultado-botones .cta-btn:disabled { opacity: 0.7; cursor: progress; }
+.resultado-subtitulo { font-family: var(--font-title); font-size: 1.1rem; margin: 2rem 0 0.8rem; color: var(--text-color); }
 
 /* Cierre de la landing tras la demo */
 .landing-cierre {

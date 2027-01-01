@@ -17,7 +17,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(new URL('../../package.json', import.meta.url));
 const { chromium } = require('@playwright/test');
 
-const APP = 'http://localhost:5173';
+const APP = process.env.RINCON_APP || 'http://localhost:5173';
 const CUENTA = { email: 'ana@prueba.test', password: 'prueba1234' };
 
 const fallos = [];

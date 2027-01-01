@@ -44,7 +44,7 @@ export const QUIZ_TROPOS = {
                 'El camino de los reyes, de Brandon Sanderson',
                 'Nacidos de la bruma: El imperio final, de Brandon Sanderson',
                 'Los seis de Atlas, de Olivie Blake',
-                'Leyendas & Lattes, de Travis Baldree',
+                'El café de las leyendas, de Travis Baldree',
                 'El priorato del naranjo, de Samantha Shannon',
                 'La comunidad del anillo, de J. R. R. Tolkien'
             ],
@@ -118,11 +118,11 @@ export const QUIZ_TROPOS = {
             tagline: 'Técnicamente el malo. Emocionalmente, tuyo.',
             descripcion: 'No lees para ver ganar al héroe: lees para entender al que rompe las reglas. Los personajes impecables te aburren; los rotos, con motivos, te pueden.',
             libros: [
-                'La balada de los pájaros cantores y las serpientes, de Suzanne Collins',
-                'Vicious, de V. E. Schwab',
+                'Balada de pájaros cantores y serpientes, de Suzanne Collins',
+                'Una obsesión perversa, de V. E. Schwab',
                 'El imperio del vampiro, de Jay Kristoff',
                 'La serpiente y las alas de la noche, de Carissa Broadbent',
-                'Asistente de villano, de Hannah Nicole Maehrer'
+                'Asistente del villano, de Hannah Nicole Maehrer'
             ],
             hue: 330
         },
