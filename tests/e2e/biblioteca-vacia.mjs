@@ -10,6 +10,10 @@ import { createRequire } from 'node:module';
 const require = createRequire(new URL('../../package.json', import.meta.url));
 const motor = require('@playwright/test')[process.env.NAVEGADOR || 'chromium'];
 
+// WebKit reparte 6 conexiones por servidor entre todas las páginas del proceso y
+// el emulador gasta varias en cada una: con todos los casos a la vez se atasca.
+// Ahí, mejor un proceso por CASO.
+const TOPE = process.env.NAVEGADOR === 'webkit' ? 120000 : 20000;
 const APP = process.env.RINCON_APP || 'http://localhost:5173';
 const PROY = 'mi-rincon-de-lectura';
 const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
@@ -28,7 +32,7 @@ const libros = async (uid) => (await json(`${DOCS}:runQuery`, { method: 'POST', 
     .filter((x) => x.document).map((x) => ({ ref: x.document.name.split('/documents/')[1],
         ...Object.fromEntries(Object.entries(x.document.fields).map(([k, v]) => [k, v.stringValue ?? Number(v.integerValue ?? NaN)])) }));
 const cuando = async (fn) => {
-    for (let i = 0; i < 400; i++) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 250)); }
+    for (let i = 0; i < TOPE / 250; i++) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 250)); }
     return null;
 };
 
@@ -47,7 +51,7 @@ const ponerLibro = (id, uid, title) => poner(`books/${id}`, { userId: s(uid), ti
 const browser = await motor.launch();
 async function contexto({ antes, caido } = {}) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true });
-    ctx.setDefaultTimeout(90000); // WebKit contra el emulador tarda a veces 40 s en una lectura
+    ctx.setDefaultTimeout(TOPE);
     await ctx.addInitScript(() => { try {
         localStorage.setItem('rincon_consentimiento', JSON.stringify({ v: 1, analitica: false, fecha: Date.now() }));
     } catch { /* página de error */ } });

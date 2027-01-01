@@ -709,7 +709,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (book.section === 'leyendo-ahora') {
                 const currentPage = book.currentPage || 0;
                 const totalPages = book.totalPages || '??';
-                return `<div class="book-extra-info"><span>Página ${currentPage} de ${totalPages}</span></div>`;
+                const texto = `Página ${currentPage} de ${totalPages}`;
+                // La de una amiga no se toca. El clic lo atiende handleMainContentClick.
+                return `<div class="book-extra-info">${viewingFriendLibrary ? `<span>${texto}</span>`
+                    : `<button type="button" class="book-pagina">${currentPage ? texto : '¿Por qué página vas?'}</button>`}</div>`;
             }
             if (book.section === 'libros-terminados') {
                 const rating = book.rating || 0;
@@ -1074,12 +1077,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // === BIBLIOTECA SIN LIBROS (biblioteca-vacia.js) ===
 
-        /** ¿Por qué página vas? Devuelve el número, o null si no lo dice. */
+        /** ¿Por qué página vas? Propone la guardada. Devuelve el número, o null si no lo dice. */
         const preguntarPagina = async (book) => {
             const total = book.totalPages || 0;
             const texto = await promptDialog({
                 title: '¿Por qué página vas?',
                 message: book.title + (total ? `\n${total} páginas` : ''),
+                value: book.currentPage ? String(book.currentPage) : '',
                 inputMode: 'numeric',
                 confirmText: 'Guardar',
                 cancelText: 'Ahora no',
@@ -1232,6 +1236,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
             pintarVacias(enEstanteria);
+            // Las tarjetas son nuevas: el filtro que hubiera escrito, otra vez.
+            if (searchBar.value) handleSearch({ target: searchBar });
             const decorarBtn = document.getElementById('decorar-btn');
             if (decorarBtn) decorarBtn.style.display = (enEstanteria && !viewingFriendLibrary) ? '' : 'none';
         };
@@ -2990,7 +2996,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            addDoc(collection(db, 'books'), newBook).then(() => {
+            addDoc(collection(db, 'books'), newBook).then((ref) => {
                 addBookForm.reset();
                 if(bookSearchResultsDiv) bookSearchResultsDiv.innerHTML = '';
                 // Si hay un filtro activo el libro nuevo quedaría oculto sin aviso:
@@ -3000,6 +3006,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     searchBar.dispatchEvent(new Event('input'));
                 }
                 addBookModal.close();
+                if (newBook.section === 'leyendo-ahora') preguntarPaginaInicial(ref, newBook);
             }).catch(error => {
                 console.error("Error al añadir libro:", error);
                 // El formulario sigue abierto y relleno: se puede reintentar.
@@ -3719,6 +3726,91 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         };
 
+        /** Bajar de página se pregunta: suele ser una errata. */
+        const confirmarRetroceso = ({ pagina, paginaGuardada, desfasada }) => confirmDialog({
+            title: `¿Bajar a la página ${pagina}?`,
+            message: desfasada
+                ? `Ibas por la página ${paginaGuardada}: se guardó en otro dispositivo mientras tenías esto abierto.\n\n` +
+                  `Si bajas a la ${pagina}, también cambiará allí.`
+                : `Ibas por la página ${paginaGuardada}. Si bajas a la ${pagina}, cambiará en todos tus dispositivos.`,
+            confirmText: `Bajar a la ${pagina}`,
+            cancelText: `Mantener la ${paginaGuardada}`
+        });
+
+        /**
+         * Lo que arrastra guardar un libro: racha y objetivos si ha avanzado, el
+         * total de páginas y la lectura compartida.
+         * @param {object} book El libro como estaba antes de guardar.
+         * @param {object} cambios Lo que se ha escrito en él.
+         * @param {boolean} haAvanzado
+         */
+        const actualizarResumen = async (book, cambios, haAvanzado) => {
+            const ahora = {
+                ...book,
+                section: cambios.section || book.section,
+                currentPage: cambios.currentPage !== undefined ? cambios.currentPage : (book.currentPage || 0)
+            };
+            if (haAvanzado) {
+                await updateStreak();
+                await updatePaginasObjetivo(ahora.currentPage - (book.currentPage || 0));
+            }
+            // El snapshot con el cambio puede no haber llegado aún.
+            const userUpdates = { totalPaginasLeidas: totalPaginasDeLibros(booksData.map(b => (b.id === book.id ? ahora : b))) };
+            if (haAvanzado) userUpdates.lastReadTimestamp = serverTimestamp();
+            await updateDoc(doc(db, 'users', user.uid), userUpdates);
+
+            // Leemos Juntos: reflejar mi nuevo progreso/estado en el doc compartido
+            syncBuddyProgress(ahora);
+        };
+
+        /** Logros y, si ha llegado a la última página, ofrecer pasarlo a Terminados. */
+        const trasGuardar = async (book, cambios) => {
+            const pagina = cambios.currentPage !== undefined ? cambios.currentPage : (book.currentPage || 0);
+            if ((cambios.section || book.section) === 'leyendo-ahora' && book.totalPages > 0 && pagina >= book.totalPages) {
+                book.currentPage = pagina;
+                // Si lo mueve, promptFinishBook ya evalúa los logros
+                if (await promptFinishBook(book)) return;
+            }
+            await evaluarLogros();
+        };
+
+        /** Cambiar la página desde la tarjeta, sin abrir la ficha. */
+        const cambiarPagina = async (bookId) => {
+            const alAbrir = booksData.find(b => b.id === bookId);
+            if (!alAbrir) return;
+            const escrita = await preguntarPagina(alAbrir);
+            // Mientras escribía puede haber cambiado en otro dispositivo.
+            const book = booksData.find(b => b.id === bookId);
+            if (escrita === null || book?.section !== 'leyendo-ahora') return;
+
+            let decision = decidirPaginaAlGuardar({
+                valorCampo: escrita,
+                paginaAlAbrir: alAbrir.currentPage || 0,
+                paginaGuardada: book.currentPage || 0,
+                totalPaginas: book.totalPages || 0,
+            });
+            if (decision.accion === 'confirmar-retroceso') {
+                decision = resolverRetroceso(decision, await confirmarRetroceso(decision));
+            }
+            if (decision.accion !== 'guardar') return;
+
+            const cambios = { currentPage: decision.pagina };
+            try {
+                await updateDoc(doc(db, 'books', bookId), cambios);
+            } catch (error) {
+                console.error('Error al guardar la página:', error);
+                notify('No se pudo guardar la página. Revisa tu conexión y vuelve a intentarlo.', 'error');
+                return;
+            }
+            try {
+                await actualizarResumen(book, cambios, decision.progresa);
+                await trasGuardar(book, cambios);
+            } catch (error) {
+                console.error('Error al actualizar el resumen de lectura:', error);
+                notify('La página se ha guardado, pero no se pudo actualizar tu resumen de lectura.', 'warning');
+            }
+        };
+
         const handleSaveDetails = async () => {
             const bookId = bookDetailModal.dataset.bookId;
             const book = booksData.find(b => b.id === bookId);
@@ -3844,16 +3936,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     totalPaginas: book.totalPages || 0,
                 });
                 if (decision.accion === 'confirmar-retroceso') {
-                    const { pagina, paginaGuardada, desfasada } = decision;
-                    const bajar = await confirmDialog({
-                        title: `¿Bajar a la página ${pagina}?`,
-                        message: desfasada
-                            ? `Ibas por la página ${paginaGuardada}: se guardó en otro dispositivo mientras tenías esta ficha abierta.\n\n` +
-                              `Si bajas a la ${pagina}, también cambiará allí.`
-                            : `Ibas por la página ${paginaGuardada}. Si bajas a la ${pagina}, cambiará en todos tus dispositivos.`,
-                        confirmText: `Bajar a la ${pagina}`,
-                        cancelText: `Mantener la ${paginaGuardada}`
-                    });
+                    const { paginaGuardada } = decision;
+                    const bajar = await confirmarRetroceso(decision);
                     decision = resolverRetroceso(decision, bajar);
                     // Lo demás de la ficha (notas, ánimo…) se guarda igual;
                     // el campo vuelve a la página que se queda.
@@ -3879,46 +3963,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 // antes de nada más, para que ningún fallo posterior la deje
                 // viva sin sitio donde cerrarse.
                 if (descartarSesionAlMover) descartarSesion();
-                if (paginaProgresada) {
-                    await updateStreak();
-                    const paginasAvanzadas = (updatedData.currentPage) - (book.currentPage || 0);
-                    await updatePaginasObjetivo(paginasAvanzadas);
-                }
-
-                // Recalcular totalPaginasLeidas con el estado que tendrá el libro tras el update
-                const totalPaginasLeidas = booksData.reduce((total, b) => {
-                    if (b.id === bookId) {
-                        const s = updatedData.section || b.section;
-                        if (s === 'libros-terminados') return total + (b.totalPages || 0);
-                        return total + (updatedData.currentPage !== undefined ? updatedData.currentPage : (b.currentPage || 0));
-                    }
-                    if (b.section === 'libros-terminados') return total + (b.totalPages || 0);
-                    return total + (b.currentPage || 0);
-                }, 0);
-                const userUpdates = { totalPaginasLeidas };
-                if (paginaProgresada) userUpdates.lastReadTimestamp = serverTimestamp();
-                await updateDoc(doc(db, 'users', user.uid), userUpdates);
-
-                // Leemos Juntos: reflejar mi nuevo progreso/estado en el doc compartido
-                syncBuddyProgress({
-                    ...book,
-                    section: updatedData.section || book.section,
-                    currentPage: updatedData.currentPage !== undefined ? updatedData.currentPage : (book.currentPage || 0)
-                });
+                await actualizarResumen(book, updatedData, paginaProgresada);
 
                 // Todo guardado: la ficha se cierra ya. Esperar antes a los
                 // logros la dejaba abierta si tardaban, como si no guardara.
                 bookDetailModal.close();
 
-                // ¿Llegó a la última página? Ofrecer pasarlo a Terminados
-                const finalSection = updatedData.section || book.section;
-                const finalPage = updatedData.currentPage !== undefined ? updatedData.currentPage : (book.currentPage || 0);
-                if (finalSection === 'leyendo-ahora' && book.totalPages > 0 && finalPage >= book.totalPages) {
-                    book.currentPage = finalPage;
-                    // Si lo mueve, promptFinishBook ya evalúa los logros
-                    if (await promptFinishBook(book)) return;
-                }
-                await evaluarLogros();
+                await trasGuardar(book, updatedData);
             } catch (error) {
                 console.error('Error al actualizar el resumen de lectura:', error);
                 bookDetailModal.close();
@@ -5477,6 +5528,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 openDetailModal(bookElement.dataset.id);
                 return;
             }
+
+            if (e.target.closest('.book-pagina')) { cambiarPagina(bookElement.dataset.id); return; }
 
             if (e.target.matches('.star')) {
                 const btn = e.target;

@@ -410,6 +410,24 @@ body.tema-halloween #site-title::after {
 .detail-rating-section label { display: block; font-weight: bold; margin-bottom: 0.5rem; }
 .detail-rating-stars .star { font-size: 2.2rem; }
 
+/* Página en la tarjeta: se cambia ahí mismo. Cubre el ancho para acertar con el pulgar. */
+.book-pagina {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--seleccion);
+    font: inherit;
+    font-weight: 700;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.book-pagina:focus-visible { outline: 2px solid var(--seleccion); outline-offset: 2px; border-radius: 4px; }
+
 /* Fecha de fin de un libro (selector-fecha.js) */
 .book-fecha { display: block; margin-top: 0.25rem; font-size: 0.85rem; color: var(--accessible-muted-color); }
 .detail-fecha-section { margin-bottom: 1.2rem; }

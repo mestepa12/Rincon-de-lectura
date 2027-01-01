@@ -285,6 +285,7 @@ await caso('anadir', 'Al añadir un libro', async (page) => {
     const enviar = async () => { await page.click('#add-book-form button[type=submit]'); await page.waitForSelector('#add-book-modal', { state: 'hidden' }); };
     await conInicio('Empezado', 'leyendo-ahora');
     await enviar();
+    await page.getByRole('button', { name: 'Ahora no' }).click(); // ¿por qué página vas?
     comprobar(await conInicio('Los dos', 'libros-terminados'), 'el siguiente vuelve a preguntar el inicio, vacío');
     await f.elegir('Año', 2013);
     await page.click('#add-book-form button[type=submit]');
