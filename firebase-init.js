@@ -6,6 +6,7 @@ import { initializeApp } from "firebase/app";
 import { initializeAuth, browserLocalPersistence, connectAuthEmulator } from "firebase/auth";
 import { initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 import { firebaseConfig } from './config.js';
+import { esWebKit } from './motor-webkit.js';
 
 // ---------------------------------------------------------------------------
 // ¿Emuladores o backend real?
@@ -51,9 +52,17 @@ export const auth = initializeAuth(app, { persistence: browserLocalPersistence }
 // Con emuladores se usa caché en memoria a propósito: IndexedDB persistiría
 // entre sesiones y acabaría mezclando datos de emulador con los reales que
 // dejó una sesión anterior contra producción.
+//
+// Safari, desde iOS 26.4, retiene 30 s la respuesta de una lectura suelta si
+// Firestore la recibe con fetch: el dato ha llegado, pero no lo suelta hasta el
+// siguiente latido del servidor. Por XHR no pasa. Medido contra producción: 29,9 s
+// frente a 0,2 s. Quitarlo cuando Safari lleve el arreglo.
+// https://github.com/firebase/firebase-js-sdk/issues/9789
+const transporte = esWebKit() ? { useFetchStreams: false } : {};
 export const db = usarEmuladores
-    ? initializeFirestore(app, {})
+    ? initializeFirestore(app, transporte)
     : initializeFirestore(app, {
+        ...transporte,
         localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
     });
 
