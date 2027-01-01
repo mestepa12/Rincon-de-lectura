@@ -268,6 +268,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const guardarBtn = document.getElementById('guardar-libro');
     const irEnlace = document.getElementById('ir-biblioteca');
     const guardarEstado = document.getElementById('guardar-estado');
+    const consentimiento = document.getElementById('consentimiento');
+    if (consentimiento) {
+        // Cambia con el ancho y el tamaño de letra; cerrado mide 0.
+        new ResizeObserver(() => document.documentElement.style
+            .setProperty('--alto-consentimiento', `${consentimiento.offsetHeight}px`)).observe(consentimiento);
+    }
+
     const ESPERA_GUARDAR_MS = 8000;
     const ESPERA_SABER_MS = 4000;
     let oferta = null; // { libro, tengo: promesa de { libros, seguro } con los que ya tiene }

@@ -49,10 +49,10 @@ const ponerLibro = (id, uid, title) => poner(`books/${id}`, { userId: s(uid), ti
     totalPages: { integerValue: 200 }, currentPage: { integerValue: 0 } });
 
 const browser = await motor.launch();
-async function contexto({ antes } = {}) {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true });
+async function contexto({ antes, banner, viewport = { width: 390, height: 844 } } = {}) {
+    const ctx = await browser.newContext({ viewport, serviceWorkers: 'block', hasTouch: true });
     ctx.setDefaultTimeout(TOPE);
-    await ctx.addInitScript(() => { try {
+    if (!banner) await ctx.addInitScript(() => { try {
         localStorage.setItem('rincon_consentimiento', JSON.stringify({ v: 1, analitica: false, fecha: Date.now() }));
     } catch { /* página de error */ } });
     if (antes) await ctx.addInitScript(antes);
@@ -220,6 +220,40 @@ const casos = {
         await guardar(page).click();
         comprobar(await espera(page.waitForURL(/biblioteca/, { waitUntil: 'commit', timeout: 15000 })), 'no se queda en «Guardando…»');
         comprobar(await cuando(async () => (await libros(uid)).length === 1), 'y se guarda');
+    },
+    // Quien llega por primera vez es quien ve el banner de cookies.
+    'Con el banner de cookies': async () => {
+        const { email, uid } = await cuenta('banner');
+        const ctx = await contexto({ banner: true, viewport: { width: 390, height: 664 } }); // lo que deja ver Safari en un iPhone
+        const page = await entrar(ctx, email);
+        await page.locator('#biblioteca-vacia').waitFor();
+        await hacerTest(page);
+        // ¿Entero a la vista y sin nada encima, sin desplazar la página?
+        const aLaVista = (sel) => page.evaluate((q) => {
+            const el = document.querySelector(q), r = el.getBoundingClientRect();
+            return r.height > 0 && [[r.left + 12, r.top + 4], [r.right - 12, r.top + 4], [r.left + 12, r.bottom - 4], [r.right - 12, r.bottom - 4]]
+                .every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+        }, sel);
+        for (const [width, height] of [[390, 844], [360, 640], [320, 568], [740, 360], [1280, 800], [390, 664]]) {
+            await page.setViewportSize({ width, height });
+            await page.waitForTimeout(150);
+            await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+            comprobar(await aLaVista('#guardar-libro') && await aLaVista('[data-consentimiento=aceptar]') && await aLaVista('[data-consentimiento=rechazar]'),
+                `${width}×${height}: se ven enteros guardar, rechazar y aceptar`);
+        }
+        await page.evaluate(() => scrollTo({ top: document.getElementById('resultado-card').offsetHeight, behavior: 'instant' }));
+        comprobar(await aLaVista('#guardar-libro') && await aLaVista('#ir-biblioteca'), 'al bajar, cada botón en su sitio');
+        await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+        const hueco = () => page.evaluate(() => innerHeight - document.getElementById('guardar-libro').getBoundingClientRect().bottom);
+        const antes = await hueco();
+        await page.locator('[data-consentimiento=rechazar]').tap();
+        await page.waitForTimeout(150);
+        comprobar(antes > 100 && await hueco() < 30 && await aLaVista('#guardar-libro'), 'al contestar, baja al borde');
+        await page.evaluate(() => { localStorage.removeItem('rincon_consentimiento'); document.documentElement.classList.add('consentimiento-pendiente'); });
+        await page.waitForTimeout(150);
+        await guardar(page).tap();
+        await page.waitForURL(/biblioteca/, { waitUntil: 'commit' });
+        comprobar(await cuando(async () => (await libros(uid)).length === 1), 'se guarda con el banner puesto');
     },
     'No se puede guardar': async () => {
         const { email, uid } = await cuenta('falla');
