@@ -43,6 +43,20 @@ export function leerPagina(texto, totalPaginas = 0) {
     return { pagina };
 }
 
+/** Hasta aquí, la primera página que se apunta se da por leída hoy sin preguntar. */
+export const PAGINAS_SIN_PREGUNTAR = 50;
+
+/**
+ * Si hay que preguntar «¿las has leído hoy?». Solo la primera vez que se apunta
+ * una página en un libro (estaba en la 0) y si es un salto grande: puede llevar
+ * meses leyéndolo, y contarlo todo hoy regala logros y objetivos. No se sabe
+ * cuánto lleva a 0, porque los libros no guardan cuándo se añadieron.
+ * @param {number} paginaAnterior La guardada hasta ahora.
+ * @param {number} pagina La que se acaba de guardar.
+ * @return {boolean}
+ */
+export const dudaSiSonDeHoy = (paginaAnterior, pagina) => !paginaAnterior && pagina > PAGINAS_SIN_PREGUNTAR;
+
 /**
  * Si la usuaria ha tocado el campo de página desde que se rellenó.
  * Un campo vacío o ilegible cuenta como no tocado: no hay nada que escribir.

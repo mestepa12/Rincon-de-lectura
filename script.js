@@ -79,7 +79,7 @@ import {
     evaluarCierre, minutosValidos, clasificarFalloGuardado, duracionEnTexto,
 } from './sesion-lectura.js';
 import {
-    decidirPaginaAlGuardar, resolverRetroceso, decidirRefrescoCampo, paginaInicialFinSesion, leerPagina,
+    decidirPaginaAlGuardar, resolverRetroceso, decidirRefrescoCampo, paginaInicialFinSesion, leerPagina, dudaSiSonDeHoy,
 } from './pagina-ficha.js';
 import { enviarEvento } from './analitica.js';
 import { mostrarAvisoEncuesta } from './aviso-encuesta.js'; // TEMPORAL: encuesta
@@ -3774,6 +3774,17 @@ document.addEventListener('DOMContentLoaded', () => {
             await evaluarLogros();
         };
 
+        /**
+         * Si lo avanzado cuenta para hoy (racha, objetivos y logros del día). Se
+         * pregunta con la página ya guardada; cerrar sin contestar es que no.
+         */
+        const sonDeHoy = async (book, pagina) => !dudaSiSonDeHoy(book.currentPage, pagina) || await confirmDialog({
+            title: '¿Las has leído hoy?',
+            message: `La página ${pagina} ya está guardada. Es solo para no contar de más en tus páginas de hoy.`,
+            confirmText: 'Sí, hoy',
+            cancelText: 'No, me pongo al día'
+        }) === true;
+
         /** Cambiar la página desde la tarjeta, sin abrir la ficha. */
         const cambiarPagina = async (bookId) => {
             const alAbrir = booksData.find(b => b.id === bookId);
@@ -3803,7 +3814,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             try {
-                await actualizarResumen(book, cambios, decision.progresa);
+                await actualizarResumen(book, cambios, decision.progresa && await sonDeHoy(book, decision.pagina));
                 await trasGuardar(book, cambios);
             } catch (error) {
                 console.error('Error al actualizar el resumen de lectura:', error);
@@ -3963,7 +3974,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 // antes de nada más, para que ningún fallo posterior la deje
                 // viva sin sitio donde cerrarse.
                 if (descartarSesionAlMover) descartarSesion();
-                await actualizarResumen(book, updatedData, paginaProgresada);
+                await actualizarResumen(book, updatedData, paginaProgresada && await sonDeHoy(book, updatedData.currentPage));
 
                 // Todo guardado: la ficha se cierra ya. Esperar antes a los
                 // logros la dejaba abierta si tardaban, como si no guardara.
