@@ -11,9 +11,9 @@ export const CAMINO_ACTUAL = Date.UTC(2026, 6, 23);
 // (290591a lo quitó). Después, una biblioteca vacía ya no deja marca.
 export const FIN_DE_LA_MARCA = Date.UTC(2026, 8, 11);
 // Desde aquí se entra sin confirmar el correo y la primera apertura de la
-// biblioteca queda apuntada (privado/apertura). Es el día
-// siguiente al despliegue previsto (2 de enero): si se retrasa, cambiarla.
-export const MARCA_NUEVA = Date.UTC(2027, 0, 3);
+// biblioteca queda apuntada (privado/apertura). Es el día del despliegue: las
+// altas del 1 de enero anteriores a él cuentan también como nuevas.
+export const MARCA_NUEVA = Date.UTC(2027, 0, 1);
 
 const FORMATO = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' });
 /** 'AAAA-MM-DD' en hora de Madrid. */
