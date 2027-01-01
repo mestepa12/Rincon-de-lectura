@@ -1,0 +1,75 @@
+/* Biblioteca sin ningún libro (biblioteca-vacia.js). */
+.biblioteca-vacia[hidden], .biblioteca-vacia [hidden] { display: none; }
+
+/* Sin libros sobra lo que habla de ellos. Lo del bingo lo pinta bingo.js. */
+.sin-libros #main-content > section:has(> .books-container),
+.sin-libros .header-search,
+.sin-libros #streak-counter.streak-counter { display: none; }
+/* Quien acaba de estrenarla no tiene racha que perder: el aviso, otro día. */
+.estreno .push-banner { display: none; }
+
+.biblioteca-vacia {
+    max-width: 36rem;
+    margin: 1rem auto 2rem;
+    padding: 1.75rem 1.5rem 1rem;
+    background: var(--card-bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    box-shadow: 0 4px 12px var(--shadow-color);
+}
+.biblioteca-vacia h2 { margin: 0 0 0.5rem; padding: 0; border: 0; font-size: 1.6rem; overflow-wrap: anywhere; }
+.vacia-texto { margin: 0 0 1rem; line-height: 1.5; }
+.vacia-campo {
+    width: 100%;
+    min-height: 48px;
+    padding: 0.6rem 0.9rem;
+    border: 2px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--bg-color);
+    color: var(--text-color);
+    font: inherit;
+    font-size: 1.05rem;
+}
+.vacia-campo::placeholder { color: var(--accessible-muted-color); opacity: 1; }
+.vacia-campo:focus { outline: none; border-color: var(--accent-color-interactive); }
+.vacia-estado { margin: 0.6rem 0 0; font-size: 0.95rem; line-height: 1.4; }
+.vacia-estado:empty { display: none; }
+.vacia-resultados { margin: 0.5rem 0 0; padding: 0; list-style: none; }
+.vacia-resultados li + li { border-top: 1px solid var(--border-color); }
+.vacia-resultado {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    width: 100%;
+    padding: 0.6rem 0.25rem;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.vacia-portada { flex: none; width: 44px; height: 66px; object-fit: cover; border-radius: 3px; background: var(--border-color); }
+.vacia-datos { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.vacia-autor { display: block; font-size: 0.9rem; color: var(--accessible-muted-color); }
+.vacia-salidas { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: 0.75rem; }
+.vacia-enlace {
+    min-height: 44px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--accent-color-interactive);
+    font: inherit;
+    font-weight: 700;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.vacia-resultado:focus-visible, .vacia-enlace:focus-visible { outline: 2px solid var(--accent-color-interactive); outline-offset: 2px; }
+@media (hover: hover) { .vacia-resultado:hover { background: var(--bg-color); } }
+
+/* Hay libros, pero no en esta sección. */
+.books-container:has(> .seccion-vacia) { display: block; min-height: 0; }
+.seccion-vacia { margin: 0 0 1rem; color: var(--accessible-muted-color); }
