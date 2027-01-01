@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 
 import {
     campoTocado, decidirPaginaAlGuardar, resolverRetroceso,
-    decidirRefrescoCampo, paginaInicialFinSesion, leerPagina,
+    decidirRefrescoCampo, paginaInicialFinSesion, leerPagina, dudaSiSonDeHoy,
 } from '../pagina-ficha.js';
 
 // ---------------------------------------------------------------------------
@@ -167,4 +167,11 @@ test('la página que se pregunta: un número que quepa en el libro', () => {
     assert.match(leerPagina('301', 300).error, /300/);
     for (const t of ['', '  ', 'doce', '-3', '12,5', '1e3']) assert.match(leerPagina(t, 300).error, /número/, t);
     assert.ok(leerPagina('100001').error, 'las reglas no pasan de 100.000');
+});
+
+test('¿las has leído hoy?: solo la primera página del libro y si pasa de 50', () => {
+    assert.equal(dudaSiSonDeHoy(0, 51), true);
+    assert.equal(dudaSiSonDeHoy(undefined, 200), true);
+    assert.equal(dudaSiSonDeHoy(0, 50), false);
+    assert.equal(dudaSiSonDeHoy(1, 200), false, 'ya tenía página');
 });

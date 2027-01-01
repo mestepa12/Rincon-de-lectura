@@ -92,6 +92,29 @@ async function conLibro(nombre, mas = {}) {
     return { page, uid, id, email };
 }
 
+const preguntaHoy = (page) => page.locator('dialog.app-dialog[open]', { hasText: '¿Las has leído hoy?' });
+const decirNo = (page) => page.getByRole('button', { name: 'No, me pongo al día' }).click();
+/** Apunta la 150 en un libro a 0 y contesta que no es de hoy: no cuenta para el día. */
+async function alDia(nombre, desde, responder) {
+    const { page, uid, id } = await conLibro(nombre);
+    if (desde === 'ficha') {
+        await tarjeta(page, 'El de prueba').locator('h3').click();
+        await page.fill('#current-page', '150');
+        await page.click('#save-details-btn');
+    } else {
+        await boton(page, 'El de prueba').click();
+        await escribir(page, 150);
+    }
+    await preguntaHoy(page).waitFor();
+    comprobar(await pagina(id) === 150, `${nombre}: pregunta con la 150 ya guardada`);
+    await responder(page);
+    comprobar(await cuando(async () => (await perfil(uid)).totalPaginasLeidas === 150), `${nombre}: cuenta en el total`);
+    await page.waitForTimeout(1200);
+    const fin = await perfil(uid);
+    comprobar(!fin.paginasLeidasHoy && !fin.paginasLeidasSemana && !fin.rachaActual, `${nombre}: ni hoy, ni semana, ni racha`);
+    return { page, uid, id };
+}
+
 const casos = {
     'Desde la tarjeta': async () => {
         const { page, uid, id } = await conLibro('toca');
@@ -99,6 +122,7 @@ const casos = {
         await boton(page, 'El de prueba').click();
         comprobar(await campo(page).inputValue() === '' && !(await page.evaluate(() => document.getElementById('book-detail-modal').open)), 'un toque abre la pregunta, no la ficha');
         await escribir(page, 60);
+        await page.getByRole('button', { name: 'Sí, hoy' }).click();
         comprobar(await quedaEn(id, 60), 'queda en la 60');
         comprobar(await espera(page.locator('.book-pagina', { hasText: 'Página 60 de 200' }).waitFor()), 'y la tarjeta lo dice');
         const p = await cuando(async () => { const x = await perfil(uid); return x.totalPaginasLeidas === 60 && x.paginasLeidasHoy && x; });
@@ -119,6 +143,24 @@ const casos = {
         await page.fill('#current-page', '90');
         await page.click('#save-details-btn');
         comprobar(await quedaEn(id, 90) && await cuando(async () => { const x = await perfil(uid); return x.paginasLeidasHoy === 90 && x.totalPaginasLeidas === 90; }), 'y guardar desde la ficha sigue igual');
+    },
+    'Al día desde la tarjeta': async () => {
+        const { page, uid } = await alDia('alt', 'tarjeta', decirNo);
+        await boton(page, 'El de prueba').click();
+        await escribir(page, 180);
+        comprobar(await cuando(async () => (await perfil(uid)).paginasLeidasHoy === 30) && await preguntaHoy(page).count() === 0, 'la siguiente vez no pregunta y cuenta las 30');
+    },
+    'Al día desde la ficha': async () => {
+        const { page } = await alDia('alf', 'ficha', decirNo);
+        comprobar(await espera(page.waitForSelector('#book-detail-modal', { state: 'hidden' })), 'la ficha se cierra al contestar');
+    },
+    'Al día, cerrando sin contestar': async () => { await alDia('alc', 'tarjeta', (page) => page.keyboard.press('Escape')); },
+    'Hasta 50 no pregunta': async () => {
+        const { page, uid } = await conLibro('poco');
+        await boton(page, 'El de prueba').click();
+        await escribir(page, 50);
+        comprobar(await cuando(async () => (await perfil(uid)).paginasLeidasHoy === 50), 'las 50 cuentan para hoy');
+        comprobar(await page.locator('dialog.app-dialog[open]').count() === 0, 'sin preguntar');
     },
     'Bajar de página': async () => {
         const { page, uid, id } = await conLibro('baja', { pagina: 120 });
