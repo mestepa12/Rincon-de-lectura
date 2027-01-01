@@ -2327,7 +2327,7 @@ html { scroll-behavior: smooth; }
 }
 
 /* ======== TEST DE PERSONALIDAD LITERARIA (quiz.html) ======== */
-.quiz-body { background: var(--bg-color); }
+.quiz-body { background: var(--bg-color); overflow-x: clip; /* con hidden no funciona sticky (.resultado-guardar) */ }
 .quiz-main {
     max-width: 560px;
     margin: 0 auto;
@@ -2419,6 +2419,21 @@ button.quiz-repetir { background: none; border: none; padding: 0; cursor: pointe
 .resultado-botones .cta-btn[hidden] { display: none; }
 .resultado-botones .cta-btn:disabled { opacity: 0.7; cursor: progress; }
 .resultado-subtitulo { font-family: var(--font-title); font-size: 1.1rem; margin: 2rem 0 0.8rem; color: var(--text-color); }
+
+/* Guardar el libro es lo que más importa del resultado: pegado abajo hasta
+   llegar a su sitio, y siempre por encima del banner de cookies, que lo tapaba
+   a quien llega por primera vez. La altura del banner la mide quiz.js. */
+.resultado-guardar {
+    position: sticky;
+    bottom: calc(var(--alto-consentimiento, 0px) + max(0.75rem, env(safe-area-inset-bottom)));
+    z-index: 10;
+    margin-bottom: 0.7rem;
+}
+.resultado-guardar .cta-primary { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
+.resultado-guardar .cta-primary:disabled { opacity: 1; }
+#guardar-estado { margin: 0; padding: 0.5rem 0.8rem; border-radius: 8px; background: var(--card-bg-color); color: var(--text-color); }
+/* Sin display: none: oculto, el lector de pantalla no anunciaría el cambio. */
+#guardar-estado:empty { padding: 0; }
 
 /* Cierre de la landing tras la demo */
 .landing-cierre {
