@@ -87,6 +87,7 @@ import { iniciarBingo, bingoEnVistaDeAmiga } from './bingo.js';
 import { iniciarCorreoConfirmado } from './tira-correo.js';
 import { marcarPrimeraApertura } from './primera-apertura.js';
 import { montarBibliotecaVacia, PARA_QUE_SIRVE } from './biblioteca-vacia.js';
+import { recogerRecado } from './libro-del-test.js';
 
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -329,6 +330,18 @@ document.addEventListener('DOMContentLoaded', () => {
         // el servidor: mientras cargan, o sin red, no se sabe.
         let sinLibros = false;
         let encuestaMirada = false;
+
+        // Viene de guardar el libro del test (quiz.js). Si es el primero, es su
+        // primera visita: sin encuesta ni aviso de notificaciones, y cuenta como
+        // haber visto la biblioteca vacía (ver medirPrimerLibro).
+        const delTest = recogerRecado();
+        if (delTest) {
+            notify(`«${delTest.title}» ya está en Próximas Lecturas.`, 'success');
+            if (delTest.primero) {
+                bibliotecaVistaVacia = true;
+                document.body.classList.add('estreno');
+            }
+        }
 
         // Libros guardados cuando Google Books aún servía zoom=0 llevan esa
         // URL en Firestore; ese zoom ya solo devuelve un placeholder, así que
@@ -3248,8 +3261,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Primer libro de la cuenta. El marcador es el logro primer_libro, que
         // ya vive en Firestore: vale en cualquier dispositivo y no se repite al
-        // vaciar la biblioteca y volver a llenarla. Llega aquí por las cinco
-        // vías de alta (formulario, recomendación, Goodreads, CSV propio,
+        // vaciar la biblioteca y volver a llenarla. Llega aquí por las seis
+        // vías de alta (formulario, recomendación, test, Goodreads, CSV propio,
         // papelera) porque todas pasan por el onSnapshot de libros.
         // Además la biblioteca propia tiene que haberse visto vacía en esta
         // sesión: una cuenta anterior a los logros (mayo de 2026) que vuelve

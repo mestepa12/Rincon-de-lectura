@@ -1,6 +1,6 @@
 // Test de personalidad literaria: preguntas públicas sin fricción, muro de
 // conversión antes del resultado, e infografía compartible.
-import { doc, getDoc, updateDoc, FieldPath } from "firebase/firestore";
+import { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, FieldPath } from "firebase/firestore";
 import {
     onAuthStateChanged,
     signInWithPopup,
@@ -15,6 +15,8 @@ import { exportarBlob } from './share-export.js';
 import { QUIZ_TROPOS } from './quiz-data.js';
 import { perfilCompleto } from './perfil.js';
 import { enviarEvento } from './analitica.js';
+import { libroDelTest, yaLoTiene, dejarRecado } from './libro-del-test.js';
+import { FICHAS } from './quiz-libros.js';
 
 const QUIZ_ID = 'tropo-literario';
 const CLAVE_RESPUESTAS = 'quiz_respuestas_' + QUIZ_ID; // sobrevive al viaje a login/registro
@@ -40,6 +42,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (localStorage.getItem('rincon_logged_in') === '1') {
         document.querySelector('.back-to-demo')?.setAttribute('href', 'biblioteca.html');
     }
+
+    // El test puede tardar en llegar: quien pulse antes no se queda sin respuesta,
+    // empieza en cuanto esté (ver el arranque, al final).
+    const empezarBtn = document.getElementById('quiz-empezar');
+    let quiereEmpezar = false;
+    const ocupado = (si) => {
+        empezarBtn.disabled = si;
+        empezarBtn.textContent = si ? 'Un momento…' : 'Empezar el test';
+    };
+    const apuntarse = () => { quiereEmpezar = true; ocupado(true); };
+    empezarBtn.addEventListener('click', apuntarse);
 
     // ---------- 1. Cargar el test: Firestore -> fallback empaquetado ----------
     let quiz = QUIZ_TROPOS;
@@ -213,7 +226,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         // cuál sale (determinista al recargar, variado entre personas).
         const libros = perfil.libros || (perfil.libro ? [perfil.libro] : []);
         const semilla = respuestas.reduce((s, v) => s + v, 0);
-        document.getElementById('rc-libro-titulo').textContent = libros.length ? libros[semilla % libros.length] : '';
+        const recomendado = libros.length ? libros[semilla % libros.length] : '';
+        document.getElementById('rc-libro-titulo').textContent = recomendado;
+        ofrecerLibro(libroDelTest(recomendado, FICHAS));
 
         // Con 8 perfiles la tarjeta solo enseña el top 4 de afinidades
         const barras = document.getElementById('rc-afinidades');
@@ -249,7 +264,75 @@ document.addEventListener('DOMContentLoaded', async () => {
         enviarEvento('quiz_complete', { quiz_result: perfilId });
     };
 
-    // ---------- 6. Compartir ----------
+    // ---------- 6. El libro recomendado, a la biblioteca ----------
+    const guardarBtn = document.getElementById('guardar-libro');
+    const irEnlace = document.getElementById('ir-biblioteca');
+    const guardarEstado = document.getElementById('guardar-estado');
+    const ESPERA_GUARDAR_MS = 8000;
+    let oferta = null; // { libro, tengo: promesa de { libros, seguro } con los que ya tiene }
+
+    /** Un solo botón principal: guardar el libro o, si no hay nada que guardar, ir. */
+    const sePuedeGuardar = (si) => {
+        guardarBtn.hidden = !si;
+        guardarBtn.disabled = false;
+        guardarBtn.textContent = 'Guardar este libro en mi biblioteca';
+        irEnlace.classList.toggle('cta-primary', !si);
+        irEnlace.classList.toggle('cta-secondary', si);
+    };
+
+    const ofrecerLibro = (libro) => {
+        guardarEstado.textContent = '';
+        sePuedeGuardar(Boolean(libro));
+        if (!libro) { oferta = null; return; }
+        const esta = oferta = {
+            libro,
+            tengo: getDocs(query(collection(db, 'books'), where('userId', '==', auth.currentUser.uid)))
+                // Sin red contesta la copia de este navegador, que puede estar a medias.
+                .then((s) => ({ libros: s.docs.map((d) => d.data()), seguro: !s.metadata.fromCache }),
+                    () => ({ libros: [], seguro: false })),
+        };
+        esta.tengo.then(({ libros }) => {
+            if (esta !== oferta || !yaLoTiene(libro, libros)) return; // repitió el test
+            sePuedeGuardar(false);
+            guardarEstado.textContent = 'Ya tienes este libro en tu biblioteca.';
+        });
+    };
+
+    guardarBtn.addEventListener('click', async () => {
+        const { libro, tengo } = oferta;
+        guardarBtn.disabled = true;
+        guardarBtn.textContent = 'Guardando…';
+        guardarEstado.textContent = '';
+        try {
+            const { libros, seguro } = await tengo;
+            if (!yaLoTiene(libro, libros)) {
+                const guardado = setDoc(doc(collection(db, 'books')), {
+                    userId: auth.currentUser.uid,
+                    ...libro,
+                    section: 'proximas-lecturas',
+                    currentPage: 0,
+                    notes: '',
+                    rating: 0,
+                    googleLink: '',
+                    ritmoNarrativo: '',
+                    estadosDeAnimo: [],
+                });
+                // Sin red no confirma nunca, pero ya está en la copia de este
+                // navegador y se envía sola: no hace falta tenerla esperando.
+                await Promise.race([guardado, new Promise((r) => setTimeout(r, ESPERA_GUARDAR_MS))]);
+                dejarRecado(libro.title, seguro && libros.length === 0);
+            }
+        } catch (error) {
+            console.error('No se pudo guardar el libro:', error.code);
+            sePuedeGuardar(true);
+            guardarEstado.textContent = 'No se pudo guardar el libro. Vuelve a intentarlo.';
+            return;
+        }
+        sePuedeGuardar(false); // por si vuelve atrás
+        window.location.href = irEnlace.href;
+    });
+
+    // ---------- 7. Compartir ----------
     const estadoEl = document.getElementById('share-estado');
     const generarImagen = async () => {
         const html2canvas = await loadHtml2canvas();
@@ -286,7 +369,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-    // ---------- 7. Arranque (y repetición desde el resultado) ----------
+    // ---------- 8. Arranque (y repetición desde el resultado) ----------
     const empezarTest = () => {
         respuestas = [];
         sessionStorage.removeItem(CLAVE_RESPUESTAS);
@@ -295,16 +378,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderPregunta();
         mostrar('pregunta');
     };
-    document.getElementById('quiz-empezar').addEventListener('click', empezarTest);
+    empezarBtn.removeEventListener('click', apuntarse);
+    empezarBtn.addEventListener('click', empezarTest);
     document.getElementById('quiz-repetir').addEventListener('click', empezarTest);
 
     // Con respuestas completas pendientes (vuelta del muro), no repetir el test
     if (respuestas.length === quiz.preguntas.length) {
-        if (auth.currentUser) calcularYMostrar();
+        // La portada sigue a la vista mientras se calcula: empezar otro test ahí
+        // dejaría el resultado cayendo encima.
+        if (auth.currentUser) { ocupado(true); calcularYMostrar().finally(() => ocupado(false)); }
         else mostrar('gate');
     } else {
         // Sin respuestas pendientes la marca de retorno no pinta nada: si se
         // quedara huérfana, auth.js redirigiría aquí en vez de a la biblioteca.
         sessionStorage.removeItem(CLAVE_RETORNO);
+        if (quiereEmpezar) empezarTest();
     }
 });

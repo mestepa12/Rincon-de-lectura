@@ -141,14 +141,19 @@
                 </div>
                 <p class="rc-footer">¿Cuál es el tuyo? · rinconlectura.es/quiz</p>
             </div>
-            <div class="resultado-share">
-                <button id="share-stories" class="cta-btn cta-primary">📸 Compartir en Stories</button>
-                <button id="share-tiktok" class="cta-btn cta-primary">🎵 Compartir en TikTok</button>
+            <div class="resultado-botones">
+                <button id="guardar-libro" type="button" class="cta-btn cta-primary">Guardar este libro en mi biblioteca</button>
+                <a id="ir-biblioteca" href="biblioteca.html" class="cta-btn cta-secondary">Ir a mi biblioteca</a>
+            </div>
+            <p id="guardar-estado" class="quiz-meta" role="status"></p>
+            <h3 class="resultado-subtitulo">Comparte tu resultado</h3>
+            <div class="resultado-botones">
+                <button id="share-stories" class="cta-btn cta-secondary">📸 Compartir en Stories</button>
+                <button id="share-tiktok" class="cta-btn cta-secondary">🎵 Compartir en TikTok</button>
                 <button id="share-link" class="cta-btn cta-secondary">🔗 Copiar enlace del test</button>
             </div>
             <p id="share-estado" class="quiz-meta" aria-live="polite"></p>
             <div class="resultado-enlaces">
-                <a href="biblioteca.html" class="quiz-gate-login">Ir a mi biblioteca →</a>
                 <button id="quiz-repetir" type="button" class="quiz-gate-login quiz-repetir">↻ Repetir el test</button>
             </div>
         </section>
